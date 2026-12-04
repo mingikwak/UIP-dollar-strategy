@@ -1,0 +1,41 @@
+"""Unit tests for Fama (1984) UIP regression with Newey-West HAC standard errors."""
+
+import numpy as np
+import pandas as pd
+import pytest
+
+from src.fama_regression import FamaResult, run_fama_regression
+
+
+def test_fama_recovers_uip_slope():
+    """Exact synthetic UIP process (s_{t+12} - s_t = rate_diff) should yield alpha=0, beta=1."""
+    rng = np.random.default_rng(0)
+    n = 120
+    rate_diff = rng.normal(0.01, 0.015, size=n)
+    df = pd.DataFrame({"rate_diff": rate_diff, "fx_change_12m": 1.0 * rate_diff})
+
+    res = run_fama_regression(df, maxlags=12)
+
+    assert isinstance(res, FamaResult)
+    assert res.n_obs == n
+    assert res.alpha == pytest.approx(0.0, abs=1e-10)
+    assert res.beta == pytest.approx(1.0, abs=1e-10)
+    assert res.r_squared == pytest.approx(1.0, abs=1e-10)
+    assert "HAC" in res.summary_text
+
+
+def test_fama_drops_nan_lead_rows_and_recovers_negative_slope():
+    """Trailing NaNs from 12-month lead shift are cleanly dropped and negative beta is recovered."""
+    rng = np.random.default_rng(99)
+    n = 150
+    rate_diff = rng.normal(0.0, 0.02, size=n)
+    fx_change = 0.02 - 1.2 * rate_diff + rng.normal(0.0, 0.005, size=n)
+    fx_change[-12:] = np.nan
+    df = pd.DataFrame({"rate_diff": rate_diff, "fx_change_12m": fx_change})
+
+    res = run_fama_regression(df, maxlags=12)
+
+    assert res.n_obs == n - 12
+    assert res.alpha == pytest.approx(0.02, abs=0.005)
+    assert res.beta == pytest.approx(-1.2, abs=0.1)
+    assert res.p_beta < 0.01
