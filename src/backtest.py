@@ -1,6 +1,5 @@
 """Rolling 36-month USD liability-matching backtest and FX spread sensitivity analysis."""
 
-import numpy as np
 import pandas as pd
 
 
@@ -40,7 +39,7 @@ def run_rolling_backtest(
             krw_balance = (krw_balance + monthly_krw) * (1.0 + r_kr_m)
 
             # Strategy 2: Monthly USD T-Bill DCA
-            usd_bought = (monthly_krw / (spot * (1.0 + fx_spread)))
+            usd_bought = monthly_krw / (spot * (1.0 + fx_spread))
             usd_dca_balance = (usd_dca_balance + usd_bought) * (1.0 + r_us_m)
 
             # Strategy 3: Rate-Spread Dynamic DCA (50% USD when KR rate > US rate, 100% USD otherwise)

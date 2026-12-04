@@ -2,8 +2,8 @@
 
 from pathlib import Path
 import matplotlib.pyplot as plt
-import seaborn as sns
 import pandas as pd
+import seaborn as sns
 from .fama_regression import FamaResult
 
 
@@ -34,7 +34,7 @@ def plot_uip_regression(df: pd.DataFrame, result: FamaResult, out_path: str | Pa
 
 
 def plot_backtest_summary(bt: pd.DataFrame, out_path: str | Path) -> None:
-    """Plot 3-panel summary: Rolling Outperformance and Terminal Wealth Distribution."""
+    """Plot 2-panel summary: Rolling Outperformance and Terminal Wealth Distribution."""
     sns.set_theme(style="whitegrid")
     fig, axes = plt.subplots(2, 1, figsize=(11, 8), dpi=150)
 
