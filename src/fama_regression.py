@@ -1,6 +1,7 @@
 """Fama (1984) Uncovered Interest Parity (UIP) regression with Newey-West HAC errors."""
 
 from dataclasses import dataclass
+import inspect
 import pandas as pd
 import statsmodels.api as sm
 from statsmodels.tsa.stattools import adfuller
@@ -50,10 +51,14 @@ def run_adf_stationarity_check(
     autolag: str = "AIC",
 ) -> pd.DataFrame:
     """Run Augmented Dickey-Fuller (ADF) unit-root diagnostics on key regression series."""
+    adfuller_kwargs: dict[str, object] = {"autolag": autolag}
+    if "result_object" in inspect.signature(adfuller).parameters:
+        adfuller_kwargs["result_object"] = False
+
     rows = []
     for col in columns:
         series = df[col].dropna()
-        adf_stat, p_value, used_lag, n_obs, crit_vals, _ = adfuller(series, autolag=autolag)
+        adf_stat, p_value, used_lag, n_obs, crit_vals, _ = adfuller(series, **adfuller_kwargs)
         rows.append(
             {
                 "series": col,

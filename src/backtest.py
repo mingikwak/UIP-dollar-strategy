@@ -4,7 +4,7 @@ import pandas as pd
 
 DEFAULT_REGIMES: tuple[tuple[str, str, str], ...] = (
     ("Full Sample (2009-2026)", "2009-01-01", "2026-10-31"),
-    ("Pre-COVID KR Rate Advantage (End 2012-2019)", "2012-01-01", "2019-12-31"),
+    ("Pre-COVID KR Rate Advantage (End 2011-12 to 2019)", "2011-12-01", "2019-12-31"),
     ("COVID Zero-Rate Era (End 2020-2021)", "2020-01-01", "2021-12-31"),
     ("US Hike & Rate Inversion (End 2022-2026)", "2022-01-01", "2026-10-31"),
 )
