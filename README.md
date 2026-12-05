@@ -15,7 +15,7 @@ An empirical econometric and quantitative portfolio study testing the **Uncovere
 
 * **Empirical Finding (Fama Regression & Stationarity Check):** Across 202 overlapping monthly observations (Jan 2009 – Oct 2025 base dates with 12-month forward FX through Oct 2026), regressing 12-month USD/KRW depreciation on the KR–US 3-month interest rate differential yields $\beta = -1.2084$ ($z = -2.477$, Newey-West HAC $p = 0.013$, $R^2 = 0.082$), rejecting UIP ($\beta = 1$) at the 5% level. ADF diagnostics reveal that `fx_change_12m` is stationary ($p = 0.042$) whereas `rate_diff` is highly persistent ($p = 0.840$), cautioning against extrapolating $\hat{\beta}$ as a directional FX alpha signal.
 * **Full-Sample Backtest (179 Rolling 36-Month Windows):** Saving KRW 1,000,000/month (10 bps FX spread) via USD T-Bill monthly DCA achieves a **53.07% win rate**, **+1.25% mean outperformance**, and a **49.3% reduction in 3-year terminal dollar wealth volatility** (`$1,497` vs. `$2,954` standard deviation) relative to KRW deposit accumulation with lump-sum FX conversion at maturity.
-* **Regime-Dependent Return vs. Regime-Invariant Hedging:** Subsample tests show that positive excess returns were concentrated in the 2022–2026 US rate-hike/strong-USD regime (**96.55% win rate**, **+7.64%**), while USD DCA paid a modest carry cost (**-2.50%**, **27.08% win rate**) during the 2012–2019 KR rate-advantage era. Crucially, **volatility reduction held across every macro regime** (`-65.2%` in 2012–2019, `-52.1%` in 2020–2021, `-12.9%` in 2022–2026), confirming liability matching—not FX speculation—as the core value proposition.
+* **Regime-Dependent Return vs. Regime-Invariant Hedging:** Subsample tests show that positive excess returns were concentrated in the 2022–2026 US rate-hike/strong-USD regime (**96.55% win rate**, **+7.64%**), while USD DCA paid a modest carry cost (**-2.54%**, **26.80% win rate**) during the 2011–2019 KR rate-advantage era. Crucially, **volatility reduction held across every macro regime** (`-63.3%` in 2011–2019, `-52.1%` in 2020–2021, `-12.9%` in 2022–2026), confirming liability matching—not FX speculation—as the core value proposition.
 * **After-Tax & Fee Robustness:** Incorporating a **15.4% interest/dividend tax** and a **0.09% short-Treasury ETF expense ratio** slightly improves USD DCA's relative edge (**53.63% win rate**, **+1.33% mean outperformance**).
 
 ---
@@ -101,11 +101,9 @@ We simulate saving **KRW 1,000,000 every month** across **179 rolling 36-month w
 | Macro Regime | Windows | KRW Lump-Sum Std ($) | USD DCA Std ($) | **Volatility Reduction** | Mean Outperf | Worst Case | **USD DCA Win Rate** |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
 | **Full Sample (2009–2026)** | 179 | $2,954.33 | $1,497.11 | **-49.3%** | +1.25% | -11.24% | **53.07%** |
-| **Pre-COVID KR Rate Advantage (End 2012–2019)** | 96 | $1,508.20 | $525.37 | **-65.2%** | -2.50% | -11.24% | **27.08%** |
+| **Pre-COVID KR Rate Advantage (End 2011-12–2019)** | 97 | $1,501.06 | $551.00 | **-63.3%** | -2.54% | -11.24% | **26.80%** |
 | **COVID Zero-Rate Era (End 2020–2021)** | 24 | $1,057.35 | $506.93 | **-52.1%** | +1.11% | -4.74% | **54.17%** |
 | **US Hike & Rate Inversion (End 2022–2026)** | 58 | $1,374.57 | $1,197.02 | **-12.9%** | +7.64% | -2.79% | **96.55%** |
-
-*(Note: The single initial rolling window maturing in Dec 2011 is included in the 179-window full sample.)*
 
 **Strict Non-Overlapping Regime Windows (`strict_window`: entire 36M path inside regime):**
 
@@ -114,7 +112,7 @@ We simulate saving **KRW 1,000,000 every month** across **179 rolling 36-month w
 | **Pre-COVID KR Rate Advantage (2010–2019)** | 85 | $1,587.12 | $401.29 | **-74.7%** | -2.04% | **30.59%** |
 | **US Hike & Rate Inversion (2022–2026)** | 23 | $927.07 | $629.75 | **-32.1%** | +7.44% | **91.30%** |
 
-**Key Insight:** Mean return is clearly **regime-dependent**—during the 2012–2019 KR rate-advantage era, USD DCA lagged KRW deposits by `-2.50%` on average (the implicit carry cost of hedging). Yet **terminal dollar wealth volatility dropped sharply in every single regime** (`-65.2%` to `-74.7%` pre-COVID and `-12.9%` to `-32.1%` during the 2022–2026 hike cycle), proving the hedging benefit is structural rather than an artifact of recent USD strength.
+**Key Insight:** Mean return is clearly **regime-dependent**—during the 2011–2019 KR rate-advantage era, USD DCA lagged KRW deposits by `-2.54%` on average (the implicit carry cost of hedging). Yet **terminal dollar wealth volatility dropped sharply in every single regime** (`-63.3%` to `-74.7%` pre-COVID and `-12.9%` to `-32.1%` during the 2022–2026 hike cycle), proving the hedging benefit is structural rather than an artifact of recent USD strength.
 
 ### B. FX Spread Sensitivity (0 bps – 100 bps)
 
@@ -177,6 +175,7 @@ UIP-dollar-strategy/
 │   ├── test_data_loader.py         # Snapshot date slicing & feature formula verification
 │   ├── test_backtest.py            # Backtest invariants, spread/tax monotonicity & regimes
 │   ├── test_fama_regression.py     # Synthetic UIP/puzzle slope recovery & ADF tests
+│   ├── test_reproducibility.py     # End-to-end offline checks on pinned FRED snapshot
 │   └── test_visualizer.py          # Non-empty PNG chart generation smoke tests
 ├── .gitignore
 ├── LICENSE
@@ -196,7 +195,7 @@ python -m venv .venv
 source .venv/bin/activate  # Windows: .venv\Scripts\activate
 pip install -r requirements.txt pytest
 
-# 1. Run full automated unit test suite (12 tests)
+# 1. Run full automated unit & reproducibility test suite (15 tests)
 pytest -v
 
 # 2. (Optional) Refresh pinned FRED CSV snapshot from live API
