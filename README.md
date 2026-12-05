@@ -13,10 +13,10 @@ An empirical econometric and quantitative portfolio study testing the **Uncovere
 
 ## Executive Summary
 
-* **Empirical Finding (Fama Regression & Stationarity Check):** Across 202 overlapping monthly observations (Jan 2009 – Oct 2025 base dates with 12-month forward FX through Oct 2026), regressing 12-month USD/KRW depreciation on the KR–US 3-month interest rate differential yields $\beta = -1.2084$ ($z = -2.477$, Newey-West HAC $p = 0.013$, $R^2 = 0.082$), rejecting UIP ($\beta = 1$) at the 5% level. ADF diagnostics reveal that `fx_change_12m` is stationary ($p = 0.042$) whereas `rate_diff` is highly persistent ($p = 0.840$), cautioning against extrapolating $\hat{\beta}$ as a directional FX alpha signal.
-* **Full-Sample Backtest (179 Rolling 36-Month Windows):** Saving KRW 1,000,000/month (10 bps FX spread) via USD T-Bill monthly DCA achieves a **53.07% win rate**, **+1.25% mean outperformance**, and a **49.3% reduction in 3-year terminal dollar wealth volatility** (`$1,497` vs. `$2,954` standard deviation) relative to KRW deposit accumulation with lump-sum FX conversion at maturity.
-* **Regime-Dependent Return vs. Regime-Invariant Hedging:** Subsample tests show that positive excess returns were concentrated in the 2022–2026 US rate-hike/strong-USD regime (**96.55% win rate**, **+7.64%**), while USD DCA paid a modest carry cost (**-2.54%**, **26.80% win rate**) during the 2011–2019 KR rate-advantage era. Crucially, **volatility reduction held across every macro regime** (`-63.3%` in 2011–2019, `-52.1%` in 2020–2021, `-12.9%` in 2022–2026), confirming liability matching—not FX speculation—as the core value proposition.
-* **After-Tax & Fee Robustness:** Incorporating a **15.4% interest/dividend tax** and a **0.09% short-Treasury ETF expense ratio** slightly improves USD DCA's relative edge (**53.63% win rate**, **+1.33% mean outperformance**).
+* **Empirical Finding (Fama Regression & Explicit UIP Null Tests):** Across 202 overlapping monthly observations (Jan 2009 – Oct 2025 base dates with 12-month forward FX through Oct 2026), regressing 12-month USD/KRW depreciation on the KR–US 3-month interest rate differential yields $\beta = -1.2084$ (Newey-West HAC SE `0.488`, $R^2 = 0.082$). Explicit UIP hypothesis tests strongly reject both $H_0: \beta = 1$ ($z = -4.527, p < 0.0001$) and the joint null $H_0: \alpha = 0, \beta = 1$ ($\chi^2 = 24.642, p < 0.0001$), and the rejection holds under exact **3-month maturity matching** ($\hat{\beta} = -1.2435$, $H_0: \beta = 1$ $p = 0.0188$). ADF diagnostics reveal that `fx_change_12m` is stationary ($p = 0.042$) whereas `rate_diff` is highly persistent ($p = 0.840$), cautioning against extrapolating $\hat{\beta}$ as a directional FX alpha signal.
+* **Full-Sample Backtest & Conditional Budgeting Risk (179 Rolling 36-Month Windows):** Saving KRW 1,000,000/month (10 bps FX spread) via USD T-Bill monthly DCA achieves a **53.07% win rate**, **+1.25% mean outperformance** (overlap-robust HAC $p = 0.548$, 95% block bootstrap CI `[-1.74%, +3.95%]` — confirming no statistically significant FX alpha), while cutting **unconditional terminal dollar volatility by 49.3%** (`$1,497` vs. `$2,954`) and **conditional $S_0$-normalized target achievement volatility by 41.2%** (`5.22%` vs. `8.88%`), lifting the worst-5% tail CVaR achievement rate from `86.56%` to `92.32%`.
+* **Regime-Dependent Return vs. Regime-Invariant Hedging:** Subsample tests show positive excess returns were concentrated in the 2022–2026 US rate-hike/strong-USD regime (**96.55% win rate**, **+7.64%**), while USD DCA paid a modest carry cost (**-2.54%**, **26.80% win rate**) during the 2011–2019 KR rate-advantage era. Crucially, **volatility reduction held across every macro regime** (`-63.3%` in 2011–2019, `-52.1%` in 2020–2021, `-12.9%` in 2022–2026), confirming liability matching—not FX speculation—as the core value proposition.
+* **Korean Tax & Execution Vehicle Comparison:** Modeling Korean tax rules separates FX-gain-exempt vehicles (**USD RP / Direct T-Bills**: `15.4%` interest tax $\rightarrow$ **+1.43% mean outperformance**, **53.63% win rate**) from overseas-listed ETFs (**SGOV**: `15.4%` dividend tax, `0.09%` ER, plus **22% overseas capital gains tax** on KRW-basis FX gains above KRW 2.5M, triggered in `21.79%` of windows $\rightarrow$ **+1.22% mean outperformance**, **53.63% win rate**).
 
 ---
 
@@ -30,18 +30,18 @@ $$s_{t+12} - s_t = \alpha + \beta \left(i_{\text{KR}, t} - i_{\text{US}, t}\righ
 
 * $s_t = \ln(\text{USD/KRW}_t)$: Natural logarithm of the monthly average USD/KRW spot exchange rate.
 * $i_{\text{KR}, t} - i_{\text{US}, t}$: Annualized 3-month short-term interest rate differential.
-* **Null Hypothesis ($H_0$):** $\alpha = 0, \ \beta = 1$ (UIP holds).
+* **Null Hypothesis ($H_0$):** $\alpha = 0, \ \beta = 1$ (tested explicitly via both single-parameter $H_0: \beta = 1$ $z$-test and joint Wald $\chi^2$ test).
 * **Standard Error Adjustment:** To correct MA(11) serial correlation from overlapping 12-month horizons, all inference uses **Newey-West HAC standard errors (`maxlags=12`)**.
 
-### Data Sources (FRED, Pinned Snapshot Included)
+### Data Sources (FRED Direct CSV, Pinned Snapshot Included)
 
 | Variable | FRED Series ID | Description | Frequency |
 | :--- | :--- | :--- | :--- |
 | $i_{\text{KR}}$ | `IR3TIB01KRM156N` | Korea 3-Month Interbank Rate (%) | Monthly |
 | $i_{\text{US}}$ | `TB3MS` | U.S. 3-Month Treasury Bill Secondary Market Rate (%) | Monthly |
-| $\text{USD/KRW}$ | `EXKOUS` | South Korean Won to One U.S. Dollar (Monthly Avg) | Monthly |
+| $\text{USD/KRW}$ | `EXKOUS` (optional `DEXKOUS`) | South Korean Won to One U.S. Dollar (Monthly Avg; `fx_mode="month_end"` uses daily closing `DEXKOUS`) | Monthly / Daily |
 
-* **Sample Period:** January 2009 – October 2026 (`214` monthly rows pinned in `data/processed/uip_fred_snapshot.csv`; `202` valid 12-month forward regression observations).
+* **Sample Period:** January 2009 – October 2026 (`214` monthly rows pinned in `data/processed/uip_fred_snapshot.csv`; `202` valid 12-month forward regression observations). Live refreshes query FRED's public `fredgraph.csv` endpoint directly (no `pandas_datareader` dependency) with silent forward-fill disabled by default (`ffill_limit=None`).
 
 ### Regression Results
 
@@ -49,8 +49,9 @@ $$s_{t+12} - s_t = \alpha + \beta \left(i_{\text{KR}, t} - i_{\text{US}, t}\righ
 | :--- | :---: | :--- |
 | Intercept ($\alpha$) | `+0.0202` | SE `0.010`, $z = 2.019$, $p = 0.043$ |
 | Slope ($\beta$) | **`-1.2084`** | SE `0.488`, opposite sign to theoretical UIP ($\beta = +1.0$) |
-| $z$-statistic ($\beta$) | `-2.477` | Newey-West HAC (`maxlags=12`) |
-| $p$-value ($\beta$) | **`0.013`** | Statistically significant at the 5% level (95% CI: `[-2.164, -0.252]`) |
+| $z$-stat / $p$-value ($H_0: \beta = 0$) | `-2.477` / `0.0132` | Newey-West HAC (`maxlags=12`), 95% CI: `[-2.164, -0.252]` |
+| **$z$-stat / $p$-value ($H_0: \beta = 1$, UIP)** | **`-4.527` / `< 0.0001`** | Explicit test against UIP theoretical slope (`p = 5.98e-6`) |
+| **Joint Wald $\chi^2$ ($H_0: \alpha = 0, \beta = 1$)** | **`24.642` / `< 0.0001`** | Jointly rejects strict UIP (`p = 4.46e-6`) |
 | $R^2$ / Adj. $R^2$ | `0.082` / `0.078` | $F = 6.136$ ($p = 0.0141$), $N = 202$ |
 
 ![KR-US Fama UIP Regression Result](images/uip_test_result.png)
@@ -62,16 +63,18 @@ $$s_{t+12} - s_t = \alpha + \beta \left(i_{\text{KR}, t} - i_{\text{US}, t}\righ
 | `rate_diff` ($i_{\text{KR}} - i_{\text{US}}$) | `-0.7243` | **`0.8403`** | 2 | 211 | `-2.8753` | **No** |
 | `fx_change_12m` ($s_{t+12} - s_t$) | `-2.9301` | **`0.0420`** | 12 | 189 | `-2.8770` | **Yes** |
 
-### Robustness to Overlap & Regressor Persistence
+### Robustness to Maturity Mismatch, Overlap & Regressor Persistence
 
-| Specification | $N$ | Slope ($\hat{\beta}$) | $t$/$z$-stat | $p$-value | $R^2$ | Takeaway |
-| :--- | :---: | :---: | :---: | :---: | :---: | :--- |
-| **Baseline 12M Overlapping (HAC, `maxlags=12`)** | 202 | **`-1.2084`** | `-2.477` | `0.013` | `0.082` | Rejects UIP ($\beta = 1$) at 5% |
-| **12M Non-Overlapping Annual (Median of 12 Starts)** | 17 | **`-1.2963`** | — | `0.136` | `0.104` | All 12 offsets negative (`[-1.94, -0.20]`) |
-| **1M Non-Overlapping (HC3)** | 213 | **`-0.9755`** | `-0.933` | `0.351` | `0.004` | Zero horizon overlap; slope remains negative |
-| **12M Differenced Spread (Stationary, HAC)** | 190 | **`-0.4276`** | `-0.349` | `0.727` | `0.003` | Removes spread persistence; no UIP offset |
+| Specification | $N$ | Slope ($\hat{\beta}$) | $p$ ($\beta = 0$) | **$p$ ($\beta = 1$, UIP)** | **Joint Wald $p$** | $R^2$ | Takeaway |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :--- |
+| **Baseline 12M Overlapping (HAC, `maxlags=12`)** | 202 | **`-1.2084`** | `0.0132` | **`< 0.0001`** | **`< 0.0001`** | `0.082` | Strongly rejects UIP ($\beta = 1$) & joint null |
+| **3M Maturity-Matched (HAC, `maxlags=3`)** | 211 | **`-1.2435`** | `0.1929` | **`0.0188`** | `0.0576` | `0.015` | Exact 3M rate–3M FX match; rejects $\beta=1$ at 5% |
+| **3M Non-Overlapping Quarterly (Median of 3 Starts, HAC-1)** | 70 | **`-1.2262`** | `0.2778` | **`0.0381`** | `0.1080` | `0.013` | Zero 3M overlap; rejects $\beta=1$ at 5% |
+| **12M Non-Overlapping Annual (Median of 12 Starts, HC3)** | 17 | **`-1.2963`** | `0.1359` | **`0.0083`** | **`0.0246`** | `0.104` | All 12 offsets negative (`[-1.94, -0.20]`) |
+| **1M Non-Overlapping (HAC, `maxlags=1`)** | 213 | **`-0.9755`** | `0.4026` | `0.0901` | `0.2181` | `0.004` | HAC-1 adjusts monthly-avg Working (1960) MA(1) |
+| **12M Differenced Spread (Stationary, HAC)** | 190 | **`-0.4276`** | `0.7270` | `0.2438` | `0.0760` | `0.003` | Removes spread persistence; no positive UIP offset |
 
-**Econometric Takeaway:** While 12-month log FX changes are stationary, the KR–US 3-month interest rate differential fails to reject a unit root over this 18-year sample. Because regressing a stationary variable on a near-unit-root regressor can induce finite-sample persistence bias (Stambaugh-type bias), we treat the negative $\hat{\beta}$ strictly as empirical motivation against relying on KRW carry to offset FX risk—not as a predictive trading rule.
+**Econometric Takeaway:** Even when removing maturity mismatch (3M rate vs. 3M FX) and quarterly horizon overlap, the UIP slope null $H_0: \beta = 1$ is rejected at the 5% level. Because `rate_diff` is highly persistent over this 18-year sample (ADF $p = 0.840$), we still treat negative $\hat{\beta}$ strictly as empirical motivation against relying on KRW carry to offset FX risk—not as a predictive trading rule.
 
 ---
 
@@ -83,25 +86,27 @@ We simulate saving **KRW 1,000,000 every month** across **179 rolling 36-month w
 
 1. **KRW Deposit $\rightarrow$ Lump-Sum FX (Baseline):** Accumulate KRW monthly at $i_{\text{KR}}$, then convert the entire balance to USD at maturity (month 36).
 2. **USD T-Bill Monthly DCA:** Convert KRW 1,000,000 to USD every month (net of FX spread) and compound in U.S. 3-month T-Bills at $i_{\text{US}}$.
-3. **Rate-Spread Dynamic DCA:** Allocate $50\%$ USD when $i_{\text{KR}} > i_{\text{US}}$ and $100\%$ USD when rates invert ($i_{\text{KR}} \le i_{\text{US}}$).
+3. **Rate-Spread Dynamic DCA:** Allocate $50\%$ USD when $i_{\text{KR}} > i_{\text{US}}$ and $100\%$ USD when rates invert ($i_{\text{KR}} \le i_{\text{US}}$). Lagging the signal by one month (`lag_dynamic_signal=True`) confirms virtually identical outcomes (`$31,507` mean, `$1,894` std).
 
 * **Baseline FX Spread:** `0.1%` (10 bps) one-way conversion cost.
 
-### Terminal 3-Year USD Wealth Distribution (179 Rolling Windows, 10 bps Spread)
+### Terminal 3-Year USD Wealth & Conditional Budgeting Risk (179 Rolling Windows, 10 bps Spread)
 
-| Strategy | Mean ($) | Std Dev ($) | Min ($) | Median ($) | Max ($) |
-| :--- | :---: | :---: | :---: | :---: | :---: |
-| **KRW Deposit $\rightarrow$ Lump-Sum FX** | $31,227.39 | $2,954.33 | $24,616.13 | $31,755.24 | $36,891.20 |
-| **USD T-Bill Monthly DCA** | **$31,446.56** | **$1,497.11** | **$27,358.01** | $31,934.85 | $33,226.82 |
-| **Rate-Spread Dynamic DCA** | $31,515.27 | $1,899.01 | $27,358.01 | $32,178.67 | $34,818.58 |
+| Strategy | Mean ($) | Uncond. Std ($) | 5% CVaR ($) | Cond. Mean Achv (%)* | **Cond. Achv Std (%)** | **5% CVaR Achv (%)** | Shortfall Prob (<100%) |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| **KRW Deposit $\rightarrow$ Lump-Sum FX** | $31,227.39 | $2,954.33 | $25,473.54 | 100.33% | 8.88% | 86.56% | 56.98% |
+| **USD T-Bill Monthly DCA** | **$31,446.56** | **$1,497.11** | **$27,642.67** | **101.13%** | **5.22%** (`-41.2%`) | **92.32%** | **43.02%** |
+| **Rate-Spread Dynamic DCA** | $31,515.27 | $1,899.01 | $27,642.67 | 101.34% | 6.40% (`-28.0%`) | 91.33% | 44.69% |
 
-* **Relative Summary (USD T-Bill DCA vs. KRW Lump-Sum FX):** Win Rate **53.07%** | Mean Outperformance **+1.25%** | Worst-Case Relative Return **-11.24%** | Terminal Wealth Volatility Reduction **-49.3%**.
+\* *Conditional Achievement Rate* $= \text{Terminal USD} / (\text{Total KRW Saved} / S_0) \times 100\%$, measuring actual budgeting risk relative to the initial spot exchange rate $S_0$ known when saving starts.
+
+* **Overlap-Robust Inference (USD T-Bill DCA vs. KRW Lump-Sum FX):** Win Rate **53.07%** (95% block bootstrap CI `[30.17%, 73.18%]`) | Mean Outperformance **+1.25%** (Newey-West HAC `maxlags=35` SE `2.07%`, $z = 0.601, p = 0.548$; 95% block bootstrap CI `[-1.74%, +3.95%]`) | Unconditional Volatility Reduction **-49.3%** | Conditional Achievement Volatility Reduction **-41.2%**.
 
 ![Rolling 36-Month Backtest Summary](images/dollar_backtest_summary.png)
 
 ---
 
-## 3. Robustness Checks: Macro Regimes, FX Spreads & After-Tax Stress Tests
+## 3. Robustness Checks: Macro Regimes, FX Spreads & Korean Tax Vehicles
 
 ### A. Macro Rate-Regime Subsample Analysis (10 bps FX Spread)
 
@@ -121,8 +126,6 @@ We simulate saving **KRW 1,000,000 every month** across **179 rolling 36-month w
 | **Pre-COVID KR Rate Advantage (2010–2019)** | 85 | $1,587.12 | $401.29 | **-74.7%** | -2.04% | **30.59%** |
 | **US Hike & Rate Inversion (2022–2026)** | 23 | $927.07 | $629.75 | **-32.1%** | +7.44% | **91.30%** |
 
-**Key Insight:** Mean return is clearly **regime-dependent**—during the 2011–2019 KR rate-advantage era, USD DCA lagged KRW deposits by `-2.54%` on average (the implicit carry cost of hedging). Yet **terminal dollar wealth volatility dropped sharply in every single regime** (`-63.3%` to `-74.7%` pre-COVID and `-12.9%` to `-32.1%` during the 2022–2026 hike cycle), proving the hedging benefit is structural rather than an artifact of recent USD strength.
-
 ### B. FX Spread Sensitivity (0 bps – 100 bps)
 
 | One-Way FX Spread | Mean KRW Lump-Sum ($) | Mean USD DCA ($) | Volatility Reduction | USD DCA Win Rate |
@@ -134,14 +137,15 @@ We simulate saving **KRW 1,000,000 every month** across **179 rolling 36-month w
 | `50.0 bps` (0.50%) | $31,103.10 | $31,321.40 | -49.32% | 53.07% |
 | `100.0 bps` (1.00%) | $30,949.13 | $31,166.34 | -49.32% | 53.07% |
 
-Because every won contributed is converted to USD exactly once in both strategies, a proportional FX spread scales terminal balances identically while keeping relative win rate and volatility reduction invariant.
+### C. Korean Tax Rules & Execution Vehicle Comparison (36M, 10 bps FX Spread)
 
-### C. After-Tax & ETF Expense Ratio Stress Test
+Under Korean tax law, selling an overseas-listed short-Treasury ETF (such as SGOV) triggers **22% overseas capital gains tax** on KRW-denominated FX appreciation exceeding the KRW 2.5M annual deduction, whereas **USD RP, foreign-currency deposits, and direct US Treasury bills** are exempt from FX capital gains taxation:
 
-| Scenario (10 bps FX Spread) | Tax Rate | ETF Expense Ratio | USD DCA Win Rate | Mean Outperformance |
-| :--- | :---: | :---: | :---: | :---: |
-| **Pre-Tax Baseline** | 0.0% | 0.00% | 53.07% | +1.25% |
-| **After-Tax & Short-Treasury ETF (e.g., SGOV)** | 15.4% | 0.09% | **53.63%** | **+1.33%** |
+| Execution Vehicle | Mean USD DCA ($) | Mean Outperf | Win Rate | Cond. Vol Reduction | CGT-Triggered Windows | Mean CGT (KRW) |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: |
+| **Pre-Tax Baseline (0% Tax, 0% Fee)** | $31,446.56 | +1.25% | 53.07% | -41.2% | 0.0% | 0 |
+| **USD RP / Direct T-Bill (15.4% Interest Tax, FX Gain Exempt)** | **$31,342.00** | **+1.43%** | **53.63%** | **-40.0%** | **0.0%** | **0** |
+| **US ETF e.g. SGOV (15.4% Div Tax, 0.09% ER, 22% KR CGT > 2.5M)** | $31,281.36 | +1.22% | 53.63% | -39.7% | 21.79% | 40,899 |
 
 ### D. Multi-Horizon Scaling (12M – 60M, 10 bps FX Spread)
 
@@ -154,8 +158,6 @@ Because every won contributed is converted to USD exactly once in both strategie
 | **60 Months (5 Yrs)** | 155 | **60.00%** | **+2.97%** | -15.52% | **-75.3%** |
 
 ### E. Retail KRW Deposit Rate Haircut Sensitivity (36M, 10 bps FX, 15.4% Tax, 0.09% SGOV)
-
-Applying a realistic retail deposit/CMA haircut (`-50 bps` to `-100 bps`) to Korea's 3-month interbank proxy confirms that the baseline results represent a conservative lower bound for USD T-Bill DCA:
 
 | KRW Rate Haircut | USD DCA Win Rate | Mean Outperformance | Volatility Reduction |
 | :---: | :---: | :---: | :---: |
@@ -174,8 +176,6 @@ Applying a realistic retail deposit/CMA haircut (`-50 bps` to `-100 bps`) to Kor
 | **Static `100%` USD (USD T-Bill DCA)** | **$31,446.56** | **$1,497.11** | **$27,358.01** | **4.76%** |
 | Rate-Spread Dynamic DCA | $31,515.27 | $1,899.01 | $27,358.01 | 6.03% |
 
-100% USD T-Bill DCA strictly dominates every lower static USD allocation in mean-variance space. Meanwhile, Rate-Spread Dynamic DCA gains only `+$69` in average terminal wealth at the cost of `+$402` in additional standard deviation, underscoring that pure monthly USD DCA is the most risk-efficient choice for fixed dollar liabilities.
-
 ![Multi-Horizon Scaling and Mean-Variance Allocation Frontier](images/robustness_extensions.png)
 
 ---
@@ -183,8 +183,9 @@ Applying a realistic retail deposit/CMA haircut (`-50 bps` to `-100 bps`) to Kor
 ## 4. Limitations & Caveats
 
 * **Regressor Persistence:** As confirmed by the ADF test (`rate_diff` $p = 0.840$), Fama regression inference in finite samples is subject to persistence bias and should not be interpreted as exploitable carry alpha.
-* **Interest Rate Proxy Bias:** Using Korea's 3-month interbank rate (`IR3TIB01KRM156N`) rather than retail bank deposit/CMA yields creates a conservative bias favoring KRW deposits over what retail savers typically earn.
-* **Execution Friction:** Whole-share ETF cash drag and intraday bid-ask spreads are not modeled beyond the 0.09% expense ratio and 10 bps FX spread.
+* **Monthly-Average FX Aggregation (Working, 1960):** The pinned baseline snapshot uses `EXKOUS` (monthly average FX), which induces mild MA(1) smoothing relative to month-end closing levels; `load_uip_dataset(..., fx_mode="month_end", force_refresh=True)` provides a direct `DEXKOUS` month-end closing alternative.
+* **FX Forward / CIP Benchmark:** A zero-variance theoretical hedge uses FX forwards or USD/KRW futures priced via Covered Interest Parity (incorporating Korea's cross-currency basis). For retail savers making small monthly KRW contributions without margin accounts or rollover infrastructure, monthly USD RP / T-Bill DCA offers a practical, unleveraged liability-matching alternative.
+* **Execution Friction:** Whole-share ETF cash drag and intraday bid-ask spreads are not modeled beyond the 0.09% expense ratio, 10 bps FX spread, and Korean CGT/interest tax structure.
 
 ---
 
@@ -199,7 +200,7 @@ UIP-dollar-strategy/
 │   ├── processed/
 │   │   └── uip_fred_snapshot.csv   # Pinned FRED monthly snapshot (214 rows, 2009-01 to 2026-10)
 │   ├── raw/
-│   └── README.md                   # FRED series metadata & caching guide
+│   └── README.md                   # FRED direct CSV endpoints & missing-data policy
 ├── images/
 │   ├── uip_test_result.png         # Fama regression scatter & Newey-West HAC fit
 │   ├── dollar_backtest_summary.png # Rolling 36M outperformance & terminal wealth distribution
@@ -207,20 +208,20 @@ UIP-dollar-strategy/
 ├── notebooks/
 │   ├── 01_fama_uip_test.ipynb      # UIP regression & ADF stationarity diagnostics
 │   ├── 02_dollar_backtest.ipynb    # Rolling 36M backtest, sensitivity, after-tax & regimes
-│   └── 03_robustness_extensions.ipynb # Persistence checks, 12M–60M horizons, haircuts & frontier
+│   └── 03_robustness_extensions.ipynb # 3M maturity-matched UIP, conditional CVaR, KR tax vehicles & frontier
 ├── scripts/
-│   └── fetch_snapshot.py           # CLI script to refresh & verify pinned FRED snapshot
+│   └── fetch_snapshot.py           # CLI script to refresh pinned FRED snapshot (supports --fx-mode)
 ├── src/
 │   ├── __init__.py
-│   ├── data_loader.py              # FRED ingestion, CSV snapshot caching & date slicing
-│   ├── fama_regression.py          # Newey-West HAC Fama OLS & ADF stationarity check
-│   ├── backtest.py                 # Rolling 36M backtest, spread sensitivity & regime subsamples
+│   ├── data_loader.py              # Direct FRED CSV ingestion (no pandas_datareader), caching & date slicing
+│   ├── fama_regression.py          # HAC Fama OLS, explicit H0: beta=1 / joint Wald tests & ADF diagnostics
+│   ├── backtest.py                 # Rolling backtest, conditional risk/CVaR, overlap inference & KR CGT vehicles
 │   └── visualizer.py               # Automated publication-grade chart generation
 ├── tests/
 │   ├── __init__.py
-│   ├── test_data_loader.py         # Snapshot date slicing & feature formula verification
-│   ├── test_backtest.py            # Backtest invariants, spread/tax monotonicity & regimes
-│   ├── test_fama_regression.py     # Synthetic UIP/puzzle slope recovery & ADF tests
+│   ├── test_data_loader.py         # Snapshot slicing, 1M/3M/12M formulas & no-silent-ffill live tests
+│   ├── test_backtest.py            # Backtest invariants, conditional CVaR, KR CGT, lag signal & regimes
+│   ├── test_fama_regression.py     # Synthetic UIP/puzzle slope recovery, H0: beta=1 / Wald & ADF tests
 │   ├── test_reproducibility.py     # End-to-end offline checks on pinned FRED snapshot
 │   └── test_visualizer.py          # Non-empty PNG chart generation smoke tests
 ├── .gitignore
@@ -241,10 +242,10 @@ python -m venv .venv
 source .venv/bin/activate  # Windows: .venv\Scripts\activate
 pip install -r requirements.txt pytest
 
-# 1. Run full automated unit & reproducibility test suite (20 tests)
+# 1. Run full automated unit & reproducibility test suite (25 tests, fully offline)
 pytest -v
 
-# 2. (Optional) Refresh pinned FRED CSV snapshot from live API
+# 2. (Optional) Refresh pinned FRED CSV snapshot directly from FRED (or use --fx-mode month_end)
 python scripts/fetch_snapshot.py --start 2009-01-01 --end 2026-10-31
 
 # 3. Launch analysis notebooks (reproduces all tables & charts offline from pinned CSV)
