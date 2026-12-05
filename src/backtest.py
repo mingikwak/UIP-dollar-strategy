@@ -2,6 +2,13 @@
 
 import pandas as pd
 
+DEFAULT_REGIMES: tuple[tuple[str, str, str], ...] = (
+    ("Full Sample (2009-2026)", "2009-01-01", "2026-10-31"),
+    ("Pre-COVID KR Rate Advantage (End 2012-2019)", "2012-01-01", "2019-12-31"),
+    ("COVID Zero-Rate Era (End 2020-2021)", "2020-01-01", "2021-12-31"),
+    ("US Hike & Rate Inversion (End 2022-2026)", "2022-01-01", "2026-10-31"),
+)
+
 
 def run_rolling_backtest(
     df: pd.DataFrame,
@@ -92,4 +99,67 @@ def run_spread_sensitivity(
                 "usd_dca_win_rate_pct": res["usd_dca_win"].mean() * 100.0,
             }
         )
+    return pd.DataFrame(rows)
+
+
+def run_regime_subsamples(
+    df: pd.DataFrame,
+    regimes: tuple[tuple[str, str, str], ...] = DEFAULT_REGIMES,
+    filter_by: str = "end_date",
+    **kwargs,
+) -> pd.DataFrame:
+    """Compare rolling backtest performance and hedge efficiency across macro rate regimes.
+
+    Parameters
+    ----------
+    df : pd.DataFrame
+        Monthly UIP dataset returned by `load_uip_dataset`.
+    regimes : tuple[tuple[str, str, str], ...]
+        Sequence of `(label, start_date, end_date)` tuples defining each regime.
+    filter_by : str
+        - `"end_date"` (default): Partition rolling windows by their maturity date (`end_date`),
+          preserving all windows across regime boundaries.
+        - `"strict_window"`: Require both `start_date` and `end_date` to fall strictly inside
+          the regime interval.
+    **kwargs
+        Additional keyword arguments passed to `run_rolling_backtest`.
+    """
+    if filter_by not in ("end_date", "strict_window"):
+        raise ValueError("filter_by must be either 'end_date' or 'strict_window'.")
+
+    bt = run_rolling_backtest(df, **kwargs)
+    rows = []
+
+    for label, r_start, r_end in regimes:
+        ts_start = pd.Timestamp(r_start)
+        ts_end = pd.Timestamp(r_end)
+
+        if filter_by == "end_date":
+            mask = (bt["end_date"] >= ts_start) & (bt["end_date"] <= ts_end)
+        else:
+            mask = (bt["start_date"] >= ts_start) & (bt["end_date"] <= ts_end)
+
+        sub = bt.loc[mask]
+        if sub.empty:
+            continue
+
+        std_lump = sub["krw_lumpsum_usd"].std()
+        std_dca = sub["usd_dca_usd"].std()
+        vol_reduction = (1.0 - (std_dca / std_lump)) * 100.0 if pd.notna(std_lump) and std_lump > 0 else float("nan")
+
+        rows.append(
+            {
+                "regime": label,
+                "n_windows": int(len(sub)),
+                "mean_krw_lumpsum_usd": float(sub["krw_lumpsum_usd"].mean()),
+                "mean_usd_dca_usd": float(sub["usd_dca_usd"].mean()),
+                "std_krw_lumpsum_usd": float(std_lump),
+                "std_usd_dca_usd": float(std_dca),
+                "volatility_reduction_pct": float(vol_reduction),
+                "mean_outperf_pct": float(sub["dca_vs_lumpsum_pct"].mean()),
+                "worst_case_pct": float(sub["dca_vs_lumpsum_pct"].min()),
+                "usd_dca_win_rate_pct": float(sub["usd_dca_win"].mean() * 100.0),
+            }
+        )
+
     return pd.DataFrame(rows)

@@ -15,8 +15,8 @@ DEFAULT_SNAPSHOT_PATH = Path(__file__).resolve().parents[1] / "data" / "processe
 
 
 def load_uip_dataset(
-    start: str = "2009-01-01",
-    end: str = "2026-10-31",
+    start: str | None = "2009-01-01",
+    end: str | None = "2026-10-31",
     snapshot_path: Path = DEFAULT_SNAPSHOT_PATH,
     force_refresh: bool = False,
 ) -> pd.DataFrame:
@@ -24,10 +24,12 @@ def load_uip_dataset(
 
     Parameters
     ----------
-    start : str
-        Start date (YYYY-MM-DD). Includes 12-month lead-in for forward FX changes.
-    end : str
-        End date (YYYY-MM-DD).
+    start : str | None
+        Inclusive start date (YYYY-MM-DD). Applied consistently to both cached CSV
+        snapshots and live FRED queries.
+    end : str | None
+        Inclusive end date (YYYY-MM-DD). Applied consistently to both cached CSV
+        snapshots and live FRED queries.
     snapshot_path : Path
         Local CSV cache path for deterministic reproducibility.
     force_refresh : bool
@@ -43,14 +45,19 @@ def load_uip_dataset(
 
     if snapshot_path.exists() and not force_refresh:
         df = pd.read_csv(snapshot_path, index_col="DATE", parse_dates=True)
+        df = df.sort_index()
+        if start is not None or end is not None:
+            df = df.loc[start:end].copy()
+        else:
+            df = df.copy()
     else:
         raw = web.DataReader(list(FRED_SERIES.values()), "fred", start, end)
         raw = raw.rename(columns={v: k for k, v in FRED_SERIES.items()})
         df = raw.resample("MS").mean().ffill().dropna()
         snapshot_path.parent.mkdir(parents=True, exist_ok=True)
         df.to_csv(snapshot_path, index_label="DATE")
+        df = df.sort_index().copy()
 
-    df = df.sort_index().copy()
     # Convert annualized percentages to decimals
     df["i_kr"] = df["kr_3m"] / 100.0
     df["i_us"] = df["us_3m"] / 100.0

@@ -3,6 +3,7 @@
 from dataclasses import dataclass
 import pandas as pd
 import statsmodels.api as sm
+from statsmodels.tsa.stattools import adfuller
 
 
 @dataclass
@@ -41,3 +42,29 @@ def run_fama_regression(df: pd.DataFrame, maxlags: int = 12) -> FamaResult:
         n_obs=int(model.nobs),
         summary_text=model.summary().as_text(),
     )
+
+
+def run_adf_stationarity_check(
+    df: pd.DataFrame,
+    columns: tuple[str, ...] = ("rate_diff", "fx_change_12m"),
+    autolag: str = "AIC",
+) -> pd.DataFrame:
+    """Run Augmented Dickey-Fuller (ADF) unit-root diagnostics on key regression series."""
+    rows = []
+    for col in columns:
+        series = df[col].dropna()
+        adf_stat, p_value, used_lag, n_obs, crit_vals, _ = adfuller(series, autolag=autolag)
+        rows.append(
+            {
+                "series": col,
+                "adf_stat": float(adf_stat),
+                "p_value": float(p_value),
+                "used_lag": int(used_lag),
+                "n_obs": int(n_obs),
+                "crit_1pct": float(crit_vals["1%"]),
+                "crit_5pct": float(crit_vals["5%"]),
+                "crit_10pct": float(crit_vals["10%"]),
+                "stationary_5pct": bool(p_value < 0.05),
+            }
+        )
+    return pd.DataFrame(rows)
