@@ -189,7 +189,7 @@ UIP-dollar-strategy/
 ## 6. 설치 및 재현 방법
 
 ```bash
-git clone [https://github.com/mingikwak/UIP-dollar-strategy.git](https://github.com/mingikwak/UIP-dollar-strategy.git)
+git clone https://github.com/mingikwak/UIP-dollar-strategy.git
 cd UIP-dollar-strategy
 python -m venv .venv
 source .venv/bin/activate  # Windows: .venv\Scripts\activate
