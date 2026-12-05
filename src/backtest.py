@@ -1,7 +1,8 @@
-"""Rolling USD liability-matching backtest, sensitivity checks, and allocation frontier."""
+"""Rolling USD liability-matching backtest, conditional risk, tax/vehicle comparison, and frontier."""
 
 import numpy as np
 import pandas as pd
+import statsmodels.api as sm
 
 DEFAULT_REGIMES: tuple[tuple[str, str, str], ...] = (
     ("Full Sample (2009-2026)", "2009-01-01", "2026-10-31"),
@@ -11,6 +12,37 @@ DEFAULT_REGIMES: tuple[tuple[str, str, str], ...] = (
 )
 
 
+def _monthly_rate(annual_rate: float, compounding: str) -> float:
+    if compounding == "simple":
+        return annual_rate / 12.0
+    if compounding == "effective":
+        return float((1.0 + annual_rate) ** (1.0 / 12.0) - 1.0)
+    raise ValueError("compounding must be either 'simple' or 'effective'.")
+
+
+def _apply_kr_foreign_cgt(
+    terminal_usd: float,
+    cost_basis_krw: float,
+    final_spot: float,
+    cgt_rate: float,
+    deduction_krw: float,
+) -> tuple[float, float]:
+    """Apply Korean overseas ETF capital gains tax (e.g., 22% above KRW 2.5M deduction).
+
+    Note: Under Korean tax law, FX appreciation on overseas-listed ETFs (e.g., SGOV) is
+    realized as KRW-denominated capital gain upon sale, whereas USD deposits, foreign-currency
+    RP, and direct US Treasury bonds are exempt from FX capital gains taxation.
+    """
+    if cgt_rate <= 0.0 or terminal_usd <= 0.0:
+        return terminal_usd, 0.0
+    proceeds_krw = terminal_usd * final_spot
+    gain_krw = max(0.0, proceeds_krw - cost_basis_krw)
+    taxable_krw = max(0.0, gain_krw - deduction_krw)
+    tax_krw = taxable_krw * cgt_rate
+    net_usd = terminal_usd - (tax_krw / final_spot)
+    return net_usd, tax_krw
+
+
 def run_rolling_backtest(
     df: pd.DataFrame,
     monthly_krw: float = 1_000_000.0,
@@ -18,6 +50,10 @@ def run_rolling_backtest(
     fx_spread: float = 0.001,
     tax_rate: float = 0.0,
     etf_expense_ratio: float = 0.0,
+    usd_capital_gains_tax_rate: float = 0.0,
+    capital_gains_deduction_krw: float = 2_500_000.0,
+    lag_dynamic_signal: bool = False,
+    compounding: str = "simple",
 ) -> pd.DataFrame:
     """Compare three rolling USD accumulation strategies across all windows.
 
@@ -25,56 +61,227 @@ def run_rolling_backtest(
     1. KRW Deposit -> Lump-Sum FX: Accumulate KRW monthly at i_kr, convert at maturity.
     2. USD T-Bill Monthly DCA: Convert KRW to USD every month (net of fx_spread), compound at i_us.
     3. Rate-Spread Dynamic DCA: Tilt monthly USD conversion weight based on KR-US rate spread.
+
+    Additional realism controls:
+    - usd_capital_gains_tax_rate: Applies KR overseas ETF CGT (e.g. 0.22 for SGOV) on KRW-basis
+      gains exceeding capital_gains_deduction_krw (default KRW 2.5M) at maturity.
+    - lag_dynamic_signal: If True, uses prior-month rate_diff (t-1) to eliminate same-month
+      look-ahead in Dynamic DCA.
+    - compounding: "simple" (r/12) or "effective" ((1+r)**(1/12) - 1).
     """
     clean = df[["usdkrw", "i_kr", "i_us", "rate_diff"]].dropna().copy()
+    if lag_dynamic_signal:
+        clean["signal_rate_diff"] = clean["rate_diff"].shift(1).bfill()
+    else:
+        clean["signal_rate_diff"] = clean["rate_diff"]
+
+    total_krw = monthly_krw * horizon_months
     records = []
 
     for start_idx in range(len(clean) - horizon_months + 1):
         window = clean.iloc[start_idx : start_idx + horizon_months]
+        start_spot = float(window["usdkrw"].iloc[0])
+        final_spot = float(window["usdkrw"].iloc[-1])
         end_date = window.index[-1]
 
         krw_balance = 0.0
         usd_dca_balance = 0.0
+        usd_dca_cost_krw = 0.0
         dyn_krw_balance = 0.0
         dyn_usd_balance = 0.0
+        dyn_usd_cost_krw = 0.0
 
         for _, row in window.iterrows():
-            r_kr_m = (row["i_kr"] * (1.0 - tax_rate)) / 12.0
-            r_us_m = max((row["i_us"] - etf_expense_ratio) * (1.0 - tax_rate), 0.0) / 12.0
-            spot = row["usdkrw"]
+            r_kr_m = _monthly_rate(row["i_kr"] * (1.0 - tax_rate), compounding)
+            r_us_m = _monthly_rate(
+                max((row["i_us"] - etf_expense_ratio) * (1.0 - tax_rate), 0.0),
+                compounding,
+            )
+            spot = float(row["usdkrw"])
 
             # Strategy 1: Accumulate in KRW deposit
             krw_balance = (krw_balance + monthly_krw) * (1.0 + r_kr_m)
 
-            # Strategy 2: Monthly USD T-Bill DCA
+            # Strategy 2: Monthly USD T-Bill DCA (track KRW cost basis incl. reinvested after-tax income)
             usd_bought = monthly_krw / (spot * (1.0 + fx_spread))
-            usd_dca_balance = (usd_dca_balance + usd_bought) * (1.0 + r_us_m)
+            usd_pre_int = usd_dca_balance + usd_bought
+            usd_interest = usd_pre_int * r_us_m
+            usd_dca_balance = usd_pre_int + usd_interest
+            usd_dca_cost_krw += (usd_bought + usd_interest) * spot
 
-            # Strategy 3: Rate-Spread Dynamic DCA (50% USD when KR rate > US rate, 100% USD otherwise)
-            usd_weight = 0.5 if row["rate_diff"] > 0 else 1.0
+            # Strategy 3: Rate-Spread Dynamic DCA
+            usd_weight = 0.5 if row["signal_rate_diff"] > 0 else 1.0
             dyn_usd_bought = (monthly_krw * usd_weight) / (spot * (1.0 + fx_spread))
             dyn_krw_added = monthly_krw * (1.0 - usd_weight)
-            dyn_usd_balance = (dyn_usd_balance + dyn_usd_bought) * (1.0 + r_us_m)
+            dyn_pre_int = dyn_usd_balance + dyn_usd_bought
+            dyn_interest = dyn_pre_int * r_us_m
+            dyn_usd_balance = dyn_pre_int + dyn_interest
+            dyn_usd_cost_krw += (dyn_usd_bought + dyn_interest) * spot
             dyn_krw_balance = (dyn_krw_balance + dyn_krw_added) * (1.0 + r_kr_m)
 
-        final_spot = window["usdkrw"].iloc[-1]
         krw_lumpsum_usd = krw_balance / (final_spot * (1.0 + fx_spread))
-        dyn_total_usd = dyn_usd_balance + (dyn_krw_balance / (final_spot * (1.0 + fx_spread)))
-        outperf_pct = ((usd_dca_balance / krw_lumpsum_usd) - 1.0) * 100.0
+
+        usd_dca_net, usd_dca_cgt_krw = _apply_kr_foreign_cgt(
+            usd_dca_balance,
+            usd_dca_cost_krw,
+            final_spot,
+            usd_capital_gains_tax_rate,
+            capital_gains_deduction_krw,
+        )
+        dyn_usd_net, _ = _apply_kr_foreign_cgt(
+            dyn_usd_balance,
+            dyn_usd_cost_krw,
+            final_spot,
+            usd_capital_gains_tax_rate,
+            capital_gains_deduction_krw,
+        )
+        dyn_total_usd = dyn_usd_net + (dyn_krw_balance / (final_spot * (1.0 + fx_spread)))
+        outperf_pct = ((usd_dca_net / krw_lumpsum_usd) - 1.0) * 100.0
+
+        # Conditional budget target at t=0: total KRW converted at initial spot S_0
+        baseline_target_usd = total_krw / start_spot
 
         records.append(
             {
                 "start_date": window.index[0],
                 "end_date": end_date,
+                "start_spot": start_spot,
+                "end_spot": final_spot,
                 "krw_lumpsum_usd": krw_lumpsum_usd,
-                "usd_dca_usd": usd_dca_balance,
+                "usd_dca_usd": usd_dca_net,
                 "dynamic_dca_usd": dyn_total_usd,
+                "usd_dca_cgt_krw": usd_dca_cgt_krw,
                 "dca_vs_lumpsum_pct": outperf_pct,
-                "usd_dca_win": bool(usd_dca_balance > krw_lumpsum_usd),
+                "usd_dca_win": bool(usd_dca_net > krw_lumpsum_usd),
+                "krw_lumpsum_achv_pct": (krw_lumpsum_usd / baseline_target_usd) * 100.0,
+                "usd_dca_achv_pct": (usd_dca_net / baseline_target_usd) * 100.0,
+                "dynamic_dca_achv_pct": (dyn_total_usd / baseline_target_usd) * 100.0,
             }
         )
 
     return pd.DataFrame(records)
+
+
+def compute_conditional_risk_summary(
+    bt: pd.DataFrame,
+    alpha: float = 0.05,
+) -> pd.DataFrame:
+    """Summarize unconditional vs. conditional (given S_0) risk and tail Expected Shortfall (CVaR).
+
+    Conditional achievement rate = Terminal USD / (Total KRW Saved / Start Spot S_0) * 100%.
+    Measures real budgeting risk faced by a saver starting at known initial spot S_0.
+    """
+    if not 0.0 < alpha < 0.5:
+        raise ValueError("alpha must lie strictly between 0 and 0.5.")
+
+    specs = (
+        ("KRW Deposit -> Lump-Sum FX", "krw_lumpsum_usd", "krw_lumpsum_achv_pct"),
+        ("USD T-Bill Monthly DCA", "usd_dca_usd", "usd_dca_achv_pct"),
+        ("Rate-Spread Dynamic DCA", "dynamic_dca_usd", "dynamic_dca_achv_pct"),
+    )
+    rows = []
+    for label, usd_col, achv_col in specs:
+        usd = bt[usd_col].to_numpy(dtype=float)
+        achv = bt[achv_col].to_numpy(dtype=float)
+        q_usd = float(np.quantile(usd, alpha))
+        q_achv = float(np.quantile(achv, alpha))
+        rows.append(
+            {
+                "strategy": label,
+                "mean_usd": float(usd.mean()),
+                "std_usd": float(usd.std(ddof=1)),
+                "cvar_5pct_usd": float(usd[usd <= q_usd].mean()),
+                "cond_mean_achv_pct": float(achv.mean()),
+                "cond_std_achv_pct": float(achv.std(ddof=1)),
+                "cvar_5pct_achv_pct": float(achv[achv <= q_achv].mean()),
+                "shortfall_prob_pct": float((achv < 100.0).mean() * 100.0),
+            }
+        )
+    return pd.DataFrame(rows)
+
+
+def run_overlap_inference(
+    bt: pd.DataFrame,
+    maxlags: int = 35,
+    n_boot: int = 2000,
+    block_size: int = 12,
+    seed: int = 42,
+) -> dict[str, float]:
+    """Overlap-robust inference (Newey-West HAC + moving-block bootstrap) for DCA outperformance."""
+    series = bt["dca_vs_lumpsum_pct"].to_numpy(dtype=float)
+    wins = bt["usd_dca_win"].to_numpy(dtype=float) * 100.0
+    n = len(series)
+
+    eff_lags = min(maxlags, max(1, n - 2))
+    ols = sm.OLS(series, np.ones((n, 1))).fit(cov_type="HAC", cov_kwds={"maxlags": eff_lags})
+
+    rng = np.random.default_rng(seed)
+    b_size = min(block_size, n)
+    n_blocks = int(np.ceil(n / b_size))
+    boot_means = np.empty(n_boot, dtype=float)
+    boot_wins = np.empty(n_boot, dtype=float)
+
+    for b in range(n_boot):
+        starts = rng.integers(0, n, size=n_blocks)
+        idx = np.concatenate([(s + np.arange(b_size)) % n for s in starts])[:n]
+        boot_means[b] = series[idx].mean()
+        boot_wins[b] = wins[idx].mean()
+
+    return {
+        "n_windows": float(n),
+        "mean_outperf_pct": float(ols.params[0]),
+        "hac_se_pct": float(ols.bse[0]),
+        "hac_z": float(ols.tvalues[0]),
+        "hac_p_value": float(ols.pvalues[0]),
+        "boot_ci_low_pct": float(np.quantile(boot_means, 0.025)),
+        "boot_ci_high_pct": float(np.quantile(boot_means, 0.975)),
+        "win_rate_pct": float(wins.mean()),
+        "win_rate_ci_low_pct": float(np.quantile(boot_wins, 0.025)),
+        "win_rate_ci_high_pct": float(np.quantile(boot_wins, 0.975)),
+    }
+
+
+def run_vehicle_tax_comparison(
+    df: pd.DataFrame,
+    monthly_krw: float = 1_000_000.0,
+    horizon_months: int = 36,
+    fx_spread: float = 0.001,
+) -> pd.DataFrame:
+    """Compare execution vehicles under Korean tax rules: Pre-tax vs. USD RP/Direct Treasury vs. US ETF (SGOV)."""
+    scenarios = (
+        ("Pre-Tax Baseline (0% Tax, 0% Fee)", 0.0, 0.0, 0.0),
+        ("USD RP / Direct T-Bill (15.4% Interest Tax, FX Gain Exempt)", 0.154, 0.0, 0.0),
+        ("US ETF e.g. SGOV (15.4% Div Tax, 0.09% ER, 22% KR CGT > 2.5M)", 0.154, 0.0009, 0.22),
+    )
+    rows = []
+    for label, tax_r, er, cgt_r in scenarios:
+        bt = run_rolling_backtest(
+            df,
+            monthly_krw=monthly_krw,
+            horizon_months=horizon_months,
+            fx_spread=fx_spread,
+            tax_rate=tax_r,
+            etf_expense_ratio=er,
+            usd_capital_gains_tax_rate=cgt_r,
+        )
+        std_lump = float(bt["krw_lumpsum_usd"].std())
+        std_dca = float(bt["usd_dca_usd"].std())
+        cond_lump = float(bt["krw_lumpsum_achv_pct"].std())
+        cond_dca = float(bt["usd_dca_achv_pct"].std())
+        rows.append(
+            {
+                "vehicle": label,
+                "mean_krw_lumpsum_usd": float(bt["krw_lumpsum_usd"].mean()),
+                "mean_usd_dca_usd": float(bt["usd_dca_usd"].mean()),
+                "mean_outperf_pct": float(bt["dca_vs_lumpsum_pct"].mean()),
+                "usd_dca_win_rate_pct": float(bt["usd_dca_win"].mean() * 100.0),
+                "uncond_vol_reduction_pct": float((1.0 - std_dca / std_lump) * 100.0),
+                "cond_vol_reduction_pct": float((1.0 - cond_dca / cond_lump) * 100.0),
+                "cgt_triggered_windows_pct": float((bt["usd_dca_cgt_krw"] > 0).mean() * 100.0),
+                "mean_cgt_krw": float(bt["usd_dca_cgt_krw"].mean()),
+            }
+        )
+    return pd.DataFrame(rows)
 
 
 def run_spread_sensitivity(
