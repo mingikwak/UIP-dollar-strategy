@@ -62,6 +62,15 @@ $$s_{t+12} - s_t = \alpha + \beta \left(i_{\text{KR}, t} - i_{\text{US}, t}\righ
 | `rate_diff` ($i_{\text{KR}} - i_{\text{US}}$) | `-0.7243` | **`0.8403`** | 2 | 211 | `-2.8753` | **No** |
 | `fx_change_12m` ($s_{t+12} - s_t$) | `-2.9301` | **`0.0420`** | 12 | 189 | `-2.8770` | **Yes** |
 
+### Robustness to Overlap & Regressor Persistence
+
+| Specification | $N$ | Slope ($\hat{\beta}$) | $t$/$z$-stat | $p$-value | $R^2$ | Takeaway |
+| :--- | :---: | :---: | :---: | :---: | :---: | :--- |
+| **Baseline 12M Overlapping (HAC, `maxlags=12`)** | 202 | **`-1.2084`** | `-2.477` | `0.013` | `0.082` | Rejects UIP ($\beta = 1$) at 5% |
+| **12M Non-Overlapping Annual (Median of 12 Starts)** | 17 | **`-1.2963`** | — | `0.136` | `0.104` | All 12 offsets negative (`[-1.94, -0.20]`) |
+| **1M Non-Overlapping (HC3)** | 213 | **`-0.9755`** | `-0.933` | `0.351` | `0.004` | Zero horizon overlap; slope remains negative |
+| **12M Differenced Spread (Stationary, HAC)** | 190 | **`-0.4276`** | `-0.349` | `0.727` | `0.003` | Removes spread persistence; no UIP offset |
+
 **Econometric Takeaway:** While 12-month log FX changes are stationary, the KR–US 3-month interest rate differential fails to reject a unit root over this 18-year sample. Because regressing a stationary variable on a near-unit-root regressor can induce finite-sample persistence bias (Stambaugh-type bias), we treat the negative $\hat{\beta}$ strictly as empirical motivation against relying on KRW carry to offset FX risk—not as a predictive trading rule.
 
 ---
@@ -134,6 +143,41 @@ Because every won contributed is converted to USD exactly once in both strategie
 | **Pre-Tax Baseline** | 0.0% | 0.00% | 53.07% | +1.25% |
 | **After-Tax & Short-Treasury ETF (e.g., SGOV)** | 15.4% | 0.09% | **53.63%** | **+1.33%** |
 
+### D. Multi-Horizon Scaling (12M – 60M, 10 bps FX Spread)
+
+| Accumulation Horizon | Windows | USD DCA Win Rate | Mean Outperf | Worst Case | **Volatility Reduction** |
+| :---: | :---: | :---: | :---: | :---: | :---: |
+| **12 Months (1 Yr)** | 203 | 52.22% | +0.02% | -10.18% | **-16.5%** |
+| **24 Months (2 Yrs)** | 191 | 54.97% | +0.52% | -10.26% | **-33.9%** |
+| **36 Months (3 Yrs, Baseline)** | 179 | 53.07% | +1.25% | -11.24% | **-49.3%** |
+| **48 Months (4 Yrs)** | 167 | 55.69% | +1.93% | -13.34% | **-63.2%** |
+| **60 Months (5 Yrs)** | 155 | **60.00%** | **+2.97%** | -15.52% | **-75.3%** |
+
+### E. Retail KRW Deposit Rate Haircut Sensitivity (36M, 10 bps FX, 15.4% Tax, 0.09% SGOV)
+
+Applying a realistic retail deposit/CMA haircut (`-50 bps` to `-100 bps`) to Korea's 3-month interbank proxy confirms that the baseline results represent a conservative lower bound for USD T-Bill DCA:
+
+| KRW Rate Haircut | USD DCA Win Rate | Mean Outperformance | Volatility Reduction |
+| :---: | :---: | :---: | :---: |
+| `0 bps` (Interbank Proxy) | 53.63% | +1.33% | -46.0% |
+| `-50 bps` (Retail Deposit / CMA) | **58.10%** | **+2.00%** | **-45.7%** |
+| `-100 bps` (Conservative Retail) | **60.34%** | **+2.63%** | **-45.3%** |
+
+### F. Static USD Allocation Frontier vs. Rate-Spread Dynamic DCA (36M, 10 bps FX)
+
+| Strategy | Mean Terminal USD ($) | Std Dev ($) | Min ($) | Coeff. of Variation (CV) |
+| :--- | :---: | :---: | :---: | :---: |
+| Static `0%` USD (KRW Lump-Sum) | $31,227.39 | $2,954.33 | $24,616.13 | 9.46% |
+| Static `25%` USD | $31,282.18 | $2,527.58 | $25,360.16 | 8.08% |
+| Static `50%` USD | $31,336.97 | $2,127.85 | $26,104.20 | 6.79% |
+| Static `75%` USD | $31,391.77 | $1,773.50 | $26,848.23 | 5.65% |
+| **Static `100%` USD (USD T-Bill DCA)** | **$31,446.56** | **$1,497.11** | **$27,358.01** | **4.76%** |
+| Rate-Spread Dynamic DCA | $31,515.27 | $1,899.01 | $27,358.01 | 6.03% |
+
+100% USD T-Bill DCA strictly dominates every lower static USD allocation in mean-variance space. Meanwhile, Rate-Spread Dynamic DCA gains only `+$69` in average terminal wealth at the cost of `+$402` in additional standard deviation, underscoring that pure monthly USD DCA is the most risk-efficient choice for fixed dollar liabilities.
+
+![Multi-Horizon Scaling and Mean-Variance Allocation Frontier](images/robustness_extensions.png)
+
 ---
 
 ## 4. Limitations & Caveats
@@ -158,10 +202,12 @@ UIP-dollar-strategy/
 │   └── README.md                   # FRED series metadata & caching guide
 ├── images/
 │   ├── uip_test_result.png         # Fama regression scatter & Newey-West HAC fit
-│   └── dollar_backtest_summary.png # Rolling 36M outperformance & terminal wealth distribution
+│   ├── dollar_backtest_summary.png # Rolling 36M outperformance & terminal wealth distribution
+│   └── robustness_extensions.png   # Multi-horizon scaling & mean-variance allocation frontier
 ├── notebooks/
 │   ├── 01_fama_uip_test.ipynb      # UIP regression & ADF stationarity diagnostics
-│   └── 02_dollar_backtest.ipynb    # Rolling 36M backtest, sensitivity, after-tax & regimes
+│   ├── 02_dollar_backtest.ipynb    # Rolling 36M backtest, sensitivity, after-tax & regimes
+│   └── 03_robustness_extensions.ipynb # Persistence checks, 12M–60M horizons, haircuts & frontier
 ├── scripts/
 │   └── fetch_snapshot.py           # CLI script to refresh & verify pinned FRED snapshot
 ├── src/
@@ -195,7 +241,7 @@ python -m venv .venv
 source .venv/bin/activate  # Windows: .venv\Scripts\activate
 pip install -r requirements.txt pytest
 
-# 1. Run full automated unit & reproducibility test suite (15 tests)
+# 1. Run full automated unit & reproducibility test suite (20 tests)
 pytest -v
 
 # 2. (Optional) Refresh pinned FRED CSV snapshot from live API
