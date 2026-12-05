@@ -4,7 +4,14 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from src.backtest import run_regime_subsamples, run_rolling_backtest, run_spread_sensitivity
+from src.backtest import (
+    run_allocation_frontier,
+    run_horizon_sensitivity,
+    run_regime_subsamples,
+    run_retail_haircut_sensitivity,
+    run_rolling_backtest,
+    run_spread_sensitivity,
+)
 
 
 def _make_synthetic_df(
@@ -119,3 +126,43 @@ def test_regime_subsamples_partition_windows_cleanly():
     assert summary.loc[0, "n_windows"] == 85
     assert summary.loc[1, "n_windows"] + summary.loc[2, "n_windows"] == summary.loc[0, "n_windows"]
     assert {"volatility_reduction_pct", "mean_outperf_pct", "usd_dca_win_rate_pct"}.issubset(summary.columns)
+
+
+def test_horizon_sensitivity_scales_volatility_reduction():
+    """Longer accumulation horizons reduce terminal USD volatility across rolling windows."""
+    rng = np.random.default_rng(101)
+    n = 120
+    fx_path = 1200.0 * np.exp(np.cumsum(rng.normal(0.0, 0.03, size=n)))
+    df = _make_synthetic_df(n_months=n, usdkrw=fx_path, i_kr=0.03, i_us=0.025, start="2015-01-01")
+
+    res = run_horizon_sensitivity(df, horizons=(12, 36, 60), fx_spread=0.001)
+
+    assert list(res["horizon_months"]) == [12, 36, 60]
+    assert list(res["n_windows"]) == [n - 12 + 1, n - 36 + 1, n - 60 + 1]
+    assert res["volatility_reduction_pct"].iloc[-1] > res["volatility_reduction_pct"].iloc[0]
+
+
+def test_retail_haircut_improves_usd_dca_relative_outperformance():
+    """Applying a larger haircut to KRW rates monotonically increases USD DCA mean outperformance."""
+    rng = np.random.default_rng(55)
+    fx_path = 1200.0 * np.exp(np.cumsum(rng.normal(0.0, 0.02, size=72)))
+    df = _make_synthetic_df(n_months=72, usdkrw=fx_path, i_kr=0.035, i_us=0.025)
+
+    hc = run_retail_haircut_sensitivity(df, haircuts=(0.0, 0.005, 0.01), horizon_months=36)
+
+    assert list(hc["kr_haircut_bps"]) == [0, 50, 100]
+    assert hc["mean_outperf_pct"].is_monotonic_increasing
+
+
+def test_allocation_frontier_endpoints_match_rolling_backtest():
+    """Static 0% and 100% USD weights must match KRW lump-sum and USD DCA endpoints exactly."""
+    rng = np.random.default_rng(77)
+    fx_path = 1200.0 * np.exp(np.cumsum(rng.normal(0.001, 0.02, size=60)))
+    df = _make_synthetic_df(n_months=60, usdkrw=fx_path, i_kr=0.03, i_us=0.02)
+
+    bt = run_rolling_backtest(df, horizon_months=36, fx_spread=0.001)
+    fr = run_allocation_frontier(df, usd_weights=(0.0, 0.5, 1.0), horizon_months=36, fx_spread=0.001)
+
+    assert fr.loc[0, "mean_usd"] == pytest.approx(bt["krw_lumpsum_usd"].mean())
+    assert fr.loc[2, "mean_usd"] == pytest.approx(bt["usd_dca_usd"].mean())
+    assert fr.loc[3, "mean_usd"] == pytest.approx(bt["dynamic_dca_usd"].mean())

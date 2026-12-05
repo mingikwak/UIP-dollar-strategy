@@ -2,9 +2,19 @@
 
 import pytest
 
-from src.backtest import run_regime_subsamples, run_rolling_backtest
+from src.backtest import (
+    run_allocation_frontier,
+    run_horizon_sensitivity,
+    run_regime_subsamples,
+    run_retail_haircut_sensitivity,
+    run_rolling_backtest,
+)
 from src.data_loader import DEFAULT_SNAPSHOT_PATH, load_uip_dataset
-from src.fama_regression import run_adf_stationarity_check, run_fama_regression
+from src.fama_regression import (
+    run_adf_stationarity_check,
+    run_fama_regression,
+    run_fama_robustness_checks,
+)
 
 
 def test_pinned_snapshot_reproduces_fama_and_adf_headline_metrics():
@@ -50,3 +60,25 @@ def test_default_regimes_partition_all_179_windows_without_gaps():
     assert int(reg.loc[0, "n_windows"]) == 179
     assert int(reg.loc[1:, "n_windows"].sum()) == 179
     assert (reg["volatility_reduction_pct"] > 0).all()
+
+
+def test_pinned_snapshot_reproduces_robustness_extensions():
+    """Pinned FRED snapshot must reproduce multi-horizon, retail haircut, frontier, and Fama checks."""
+    df = load_uip_dataset(start="2009-01-01", end="2026-10-31", force_refresh=False)
+
+    fama_rob = run_fama_robustness_checks(df, maxlags=12)
+    assert len(fama_rob) == 4
+    assert (fama_rob["beta"] < 0).all()
+
+    hor = run_horizon_sensitivity(df, horizons=(12, 24, 36, 48, 60), fx_spread=0.001)
+    assert hor["volatility_reduction_pct"].is_monotonic_increasing
+    assert hor.loc[hor["horizon_months"] == 60, "volatility_reduction_pct"].iloc[0] == pytest.approx(75.3, abs=0.2)
+
+    hc = run_retail_haircut_sensitivity(df, haircuts=(0.0, 0.005, 0.01), horizon_months=36, fx_spread=0.001)
+    assert hc["usd_dca_win_rate_pct"].is_monotonic_increasing
+    assert hc.loc[hc["kr_haircut_bps"] == 100, "usd_dca_win_rate_pct"].iloc[0] == pytest.approx(60.34, abs=0.05)
+
+    fr = run_allocation_frontier(df, horizon_months=36, fx_spread=0.001)
+    static = fr[fr["usd_weight_pct"].notna()]
+    assert static["mean_usd"].is_monotonic_increasing
+    assert static["std_usd"].is_monotonic_decreasing

@@ -4,7 +4,12 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from src.fama_regression import FamaResult, run_adf_stationarity_check, run_fama_regression
+from src.fama_regression import (
+    FamaResult,
+    run_adf_stationarity_check,
+    run_fama_regression,
+    run_fama_robustness_checks,
+)
 
 
 def test_fama_recovers_uip_slope():
@@ -57,3 +62,19 @@ def test_adf_distinguishes_stationary_and_random_walk_series():
 
     assert bool(adf.loc["white_noise", "stationary_5pct"]) is True
     assert bool(adf.loc["random_walk", "stationary_5pct"]) is False
+
+
+def test_fama_robustness_checks_returns_all_four_specifications():
+    """Robustness wrapper returns baseline HAC, non-overlapping annual, 1M HC3, and differenced specs."""
+    rng = np.random.default_rng(321)
+    n = 180
+    dates = pd.date_range("2010-01-01", periods=n, freq="MS")
+    rate_diff = np.cumsum(rng.normal(0.0, 0.002, size=n))
+    log_fx = np.log(1200.0) + np.cumsum(rng.normal(0.0, 0.02, size=n))
+    df = pd.DataFrame({"rate_diff": rate_diff, "log_fx": log_fx}, index=dates)
+    df["fx_change_12m"] = df["log_fx"].shift(-12) - df["log_fx"]
+
+    rob = run_fama_robustness_checks(df, maxlags=12)
+
+    assert len(rob) == 4
+    assert {"specification", "n_obs", "beta", "p_value", "r_squared"}.issubset(rob.columns)
