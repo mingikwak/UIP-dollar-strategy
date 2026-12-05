@@ -1,10 +1,10 @@
-"""Unit tests for Fama (1984) UIP regression with Newey-West HAC standard errors."""
+"""Unit tests for Fama (1984) UIP regression and ADF stationarity diagnostics."""
 
 import numpy as np
 import pandas as pd
 import pytest
 
-from src.fama_regression import FamaResult, run_fama_regression
+from src.fama_regression import FamaResult, run_adf_stationarity_check, run_fama_regression
 
 
 def test_fama_recovers_uip_slope():
@@ -39,3 +39,21 @@ def test_fama_drops_nan_lead_rows_and_recovers_negative_slope():
     assert res.alpha == pytest.approx(0.02, abs=0.005)
     assert res.beta == pytest.approx(-1.2, abs=0.1)
     assert res.p_beta < 0.01
+
+
+def test_adf_distinguishes_stationary_and_random_walk_series():
+    """ADF diagnostic flags white noise as stationary and random walk as non-stationary."""
+    rng = np.random.default_rng(2026)
+    n = 200
+    df = pd.DataFrame(
+        {
+            "white_noise": rng.normal(0.0, 1.0, size=n),
+            "random_walk": np.cumsum(rng.normal(0.0, 1.0, size=n)),
+        }
+    )
+
+    adf = run_adf_stationarity_check(df, columns=("white_noise", "random_walk"))
+    adf = adf.set_index("series")
+
+    assert bool(adf.loc["white_noise", "stationary_5pct"]) is True
+    assert bool(adf.loc["random_walk", "stationary_5pct"]) is False

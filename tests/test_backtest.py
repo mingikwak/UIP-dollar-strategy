@@ -1,10 +1,10 @@
-"""Unit tests for rolling USD liability-matching backtest and sensitivity analysis."""
+"""Unit tests for rolling USD liability-matching backtest, sensitivity, and regime subsamples."""
 
 import numpy as np
 import pandas as pd
 import pytest
 
-from src.backtest import run_rolling_backtest, run_spread_sensitivity
+from src.backtest import run_regime_subsamples, run_rolling_backtest, run_spread_sensitivity
 
 
 def _make_synthetic_df(
@@ -12,8 +12,9 @@ def _make_synthetic_df(
     usdkrw: float | np.ndarray = 1200.0,
     i_kr: float | np.ndarray = 0.03,
     i_us: float | np.ndarray = 0.02,
+    start: str = "2020-01-01",
 ) -> pd.DataFrame:
-    dates = pd.date_range("2020-01-01", periods=n_months, freq="MS")
+    dates = pd.date_range(start, periods=n_months, freq="MS")
     df = pd.DataFrame(
         {
             "usdkrw": usdkrw if isinstance(usdkrw, np.ndarray) else np.full(n_months, usdkrw, dtype=float),
@@ -98,3 +99,23 @@ def test_spread_sensitivity_output_schema_and_invariance():
     assert sens["mean_usd_dca_usd"].is_monotonic_decreasing
     assert np.allclose(sens["volatility_reduction_pct"], sens["volatility_reduction_pct"].iloc[0])
     assert np.allclose(sens["usd_dca_win_rate_pct"], sens["usd_dca_win_rate_pct"].iloc[0])
+
+
+def test_regime_subsamples_partition_windows_cleanly():
+    """Mutually exclusive end-date regimes sum exactly to the full rolling window count."""
+    rng = np.random.default_rng(2026)
+    n = 120  # 2015-01 to 2024-12 -> 85 rolling 36M windows (end_date 2017-12 to 2024-12)
+    fx_path = 1150.0 * np.exp(np.cumsum(rng.normal(0.001, 0.025, size=n)))
+    df = _make_synthetic_df(n_months=n, usdkrw=fx_path, i_kr=0.03, i_us=0.025, start="2015-01-01")
+
+    regimes = (
+        ("Full", "2015-01-01", "2024-12-31"),
+        ("Early", "2017-12-01", "2020-12-31"),
+        ("Late", "2021-01-01", "2024-12-31"),
+    )
+    summary = run_regime_subsamples(df, regimes=regimes, filter_by="end_date")
+
+    assert list(summary["regime"]) == ["Full", "Early", "Late"]
+    assert summary.loc[0, "n_windows"] == 85
+    assert summary.loc[1, "n_windows"] + summary.loc[2, "n_windows"] == summary.loc[0, "n_windows"]
+    assert {"volatility_reduction_pct", "mean_outperf_pct", "usd_dca_win_rate_pct"}.issubset(summary.columns)
