@@ -3,11 +3,14 @@
 import pytest
 
 from src.backtest import (
+    compute_conditional_risk_summary,
     run_allocation_frontier,
     run_horizon_sensitivity,
+    run_overlap_inference,
     run_regime_subsamples,
     run_retail_haircut_sensitivity,
     run_rolling_backtest,
+    run_vehicle_tax_comparison,
 )
 from src.data_loader import DEFAULT_SNAPSHOT_PATH, load_uip_dataset
 from src.fama_regression import (
@@ -17,8 +20,8 @@ from src.fama_regression import (
 )
 
 
-def test_pinned_snapshot_reproduces_fama_and_adf_headline_metrics():
-    """Pinned FRED snapshot must reproduce published Fama regression & ADF diagnostics offline."""
+def test_pinned_snapshot_reproduces_fama_uip_null_and_adf_metrics():
+    """Pinned FRED snapshot reproduces Fama estimates, H0: beta=1 / joint Wald tests, and ADF."""
     assert DEFAULT_SNAPSHOT_PATH.exists(), "Pinned FRED snapshot CSV is missing."
 
     df = load_uip_dataset(start="2009-01-01", end="2026-10-31", force_refresh=False)
@@ -29,6 +32,10 @@ def test_pinned_snapshot_reproduces_fama_and_adf_headline_metrics():
     assert res.alpha == pytest.approx(0.0202, abs=1e-4)
     assert res.beta == pytest.approx(-1.2084, abs=1e-4)
     assert res.p_beta == pytest.approx(0.0132, abs=5e-4)
+    assert res.t_beta_uip == pytest.approx(-4.527, abs=5e-3)
+    assert res.p_beta_uip < 1e-5
+    assert res.wald_joint_stat == pytest.approx(24.642, abs=0.05)
+    assert res.wald_joint_p < 1e-5
     assert res.r_squared == pytest.approx(0.0821, abs=5e-4)
 
     adf = run_adf_stationarity_check(df, columns=("rate_diff", "fx_change_12m")).set_index("series")
@@ -36,8 +43,8 @@ def test_pinned_snapshot_reproduces_fama_and_adf_headline_metrics():
     assert bool(adf.loc["fx_change_12m", "stationary_5pct"]) is True
 
 
-def test_pinned_snapshot_reproduces_backtest_headline_metrics():
-    """Pinned FRED snapshot must reproduce published 179-window rolling backtest metrics."""
+def test_pinned_snapshot_reproduces_backtest_and_conditional_risk_metrics():
+    """Pinned FRED snapshot reproduces 179-window rolling backtest, conditional risk, and vehicle tax."""
     df = load_uip_dataset(start="2009-01-01", end="2026-10-31", force_refresh=False)
     bt = run_rolling_backtest(df, monthly_krw=1_000_000.0, horizon_months=36, fx_spread=0.001)
 
@@ -49,6 +56,18 @@ def test_pinned_snapshot_reproduces_backtest_headline_metrics():
     assert win_rate == pytest.approx(53.07, abs=0.02)
     assert mean_outperf == pytest.approx(1.25, abs=0.02)
     assert vol_red == pytest.approx(49.32, abs=0.02)
+
+    cond = compute_conditional_risk_summary(bt, alpha=0.05)
+    cond_red = (1.0 - cond.loc[1, "cond_std_achv_pct"] / cond.loc[0, "cond_std_achv_pct"]) * 100.0
+    assert cond_red == pytest.approx(41.17, abs=0.05)
+    assert cond.loc[1, "cvar_5pct_achv_pct"] > cond.loc[0, "cvar_5pct_achv_pct"]
+
+    inf = run_overlap_inference(bt, maxlags=35, n_boot=1000, block_size=12, seed=42)
+    assert inf["hac_p_value"] > 0.10
+
+    veh = run_vehicle_tax_comparison(df, fx_spread=0.001)
+    assert veh.loc[1, "mean_outperf_pct"] > veh.loc[2, "mean_outperf_pct"]
+    assert veh.loc[2, "cgt_triggered_windows_pct"] == pytest.approx(21.79, abs=0.1)
 
 
 def test_default_regimes_partition_all_179_windows_without_gaps():
@@ -63,12 +82,14 @@ def test_default_regimes_partition_all_179_windows_without_gaps():
 
 
 def test_pinned_snapshot_reproduces_robustness_extensions():
-    """Pinned FRED snapshot must reproduce multi-horizon, retail haircut, frontier, and Fama checks."""
+    """Pinned FRED snapshot reproduces 6 Fama checks (incl. 3M maturity-matched), horizons, haircuts, frontier."""
     df = load_uip_dataset(start="2009-01-01", end="2026-10-31", force_refresh=False)
 
     fama_rob = run_fama_robustness_checks(df, maxlags=12)
-    assert len(fama_rob) == 4
+    assert len(fama_rob) == 6
     assert (fama_rob["beta"] < 0).all()
+    row_3m = fama_rob.loc[fama_rob["specification"].str.startswith("3M Maturity-Matched")].iloc[0]
+    assert row_3m["p_beta_uip"] < 0.05
 
     hor = run_horizon_sensitivity(df, horizons=(12, 24, 36, 48, 60), fx_spread=0.001)
     assert hor["volatility_reduction_pct"].is_monotonic_increasing

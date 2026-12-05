@@ -1,4 +1,4 @@
-"""Unit tests for Fama (1984) UIP regression and ADF stationarity diagnostics."""
+"""Unit tests for Fama (1984) UIP regression, explicit H0: beta=1 tests, and ADF diagnostics."""
 
 import numpy as np
 import pandas as pd
@@ -12,25 +12,28 @@ from src.fama_regression import (
 )
 
 
-def test_fama_recovers_uip_slope():
-    """Exact synthetic UIP process (s_{t+12} - s_t = rate_diff) should yield alpha=0, beta=1."""
-    rng = np.random.default_rng(0)
-    n = 120
+def test_fama_recovers_uip_slope_and_fails_to_reject_uip_null():
+    """Synthetic UIP process (s_{t+12} - s_t = rate_diff + noise) should not reject H0: beta=1."""
+    rng = np.random.default_rng(42)
+    n = 150
     rate_diff = rng.normal(0.01, 0.015, size=n)
-    df = pd.DataFrame({"rate_diff": rate_diff, "fx_change_12m": 1.0 * rate_diff})
+    noise = rng.normal(0.0, 0.005, size=n)
+    df = pd.DataFrame({"rate_diff": rate_diff, "fx_change_12m": 1.0 * rate_diff + noise})
 
     res = run_fama_regression(df, maxlags=12)
 
     assert isinstance(res, FamaResult)
     assert res.n_obs == n
-    assert res.alpha == pytest.approx(0.0, abs=1e-10)
-    assert res.beta == pytest.approx(1.0, abs=1e-10)
-    assert res.r_squared == pytest.approx(1.0, abs=1e-10)
+    assert res.alpha == pytest.approx(0.0, abs=0.005)
+    assert res.beta == pytest.approx(1.0, abs=0.1)
+    assert res.p_beta < 0.01           # Rejects beta = 0
+    assert res.p_beta_uip > 0.10       # Does NOT reject H0: beta = 1
+    assert res.wald_joint_p > 0.10     # Does NOT reject joint H0: alpha = 0, beta = 1
     assert "HAC" in res.summary_text
 
 
-def test_fama_drops_nan_lead_rows_and_recovers_negative_slope():
-    """Trailing NaNs from 12-month lead shift are cleanly dropped and negative beta is recovered."""
+def test_fama_drops_nan_lead_rows_and_rejects_uip_under_negative_slope():
+    """Trailing NaNs are dropped, negative beta is recovered, and H0: beta=1 is strongly rejected."""
     rng = np.random.default_rng(99)
     n = 150
     rate_diff = rng.normal(0.0, 0.02, size=n)
@@ -44,6 +47,9 @@ def test_fama_drops_nan_lead_rows_and_recovers_negative_slope():
     assert res.alpha == pytest.approx(0.02, abs=0.005)
     assert res.beta == pytest.approx(-1.2, abs=0.1)
     assert res.p_beta < 0.01
+    assert res.t_beta_uip < res.t_beta
+    assert res.p_beta_uip < 1e-6
+    assert res.wald_joint_p < 1e-6
 
 
 def test_adf_distinguishes_stationary_and_random_walk_series():
@@ -64,8 +70,8 @@ def test_adf_distinguishes_stationary_and_random_walk_series():
     assert bool(adf.loc["random_walk", "stationary_5pct"]) is False
 
 
-def test_fama_robustness_checks_returns_all_four_specifications():
-    """Robustness wrapper returns baseline HAC, non-overlapping annual, 1M HC3, and differenced specs."""
+def test_fama_robustness_checks_returns_all_six_specifications_with_uip_pvalues():
+    """Robustness wrapper includes 3M maturity-matched specs and explicit H0: beta=1 / joint Wald p-values."""
     rng = np.random.default_rng(321)
     n = 180
     dates = pd.date_range("2010-01-01", periods=n, freq="MS")
@@ -76,5 +82,8 @@ def test_fama_robustness_checks_returns_all_four_specifications():
 
     rob = run_fama_robustness_checks(df, maxlags=12)
 
-    assert len(rob) == 4
-    assert {"specification", "n_obs", "beta", "p_value", "r_squared"}.issubset(rob.columns)
+    assert len(rob) == 6
+    assert {"specification", "n_obs", "beta", "p_value", "p_beta_uip", "wald_joint_p", "r_squared"}.issubset(
+        rob.columns
+    )
+    assert any("3M Maturity-Matched" in s for s in rob["specification"])

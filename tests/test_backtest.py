@@ -166,3 +166,66 @@ def test_allocation_frontier_endpoints_match_rolling_backtest():
     assert fr.loc[0, "mean_usd"] == pytest.approx(bt["krw_lumpsum_usd"].mean())
     assert fr.loc[2, "mean_usd"] == pytest.approx(bt["usd_dca_usd"].mean())
     assert fr.loc[3, "mean_usd"] == pytest.approx(bt["dynamic_dca_usd"].mean())
+
+
+def test_conditional_risk_summary_and_cvar_bounds():
+    """Conditional risk summary computes achievement ratios, CVaR <= mean, and valid shortfall probabilities."""
+    from src.backtest import compute_conditional_risk_summary
+
+    rng = np.random.default_rng(2026)
+    fx_path = 1200.0 * np.exp(np.cumsum(rng.normal(0.002, 0.03, size=100)))
+    df = _make_synthetic_df(n_months=100, usdkrw=fx_path, i_kr=0.03, i_us=0.025)
+
+    bt = run_rolling_backtest(df, horizon_months=36, fx_spread=0.001)
+    summary = compute_conditional_risk_summary(bt, alpha=0.05)
+
+    assert len(summary) == 3
+    assert (summary["cvar_5pct_usd"] <= summary["mean_usd"]).all()
+    assert (summary["cvar_5pct_achv_pct"] <= summary["cond_mean_achv_pct"]).all()
+    assert ((summary["shortfall_prob_pct"] >= 0.0) & (summary["shortfall_prob_pct"] <= 100.0)).all()
+    assert summary.loc[1, "cond_std_achv_pct"] < summary.loc[0, "cond_std_achv_pct"]
+
+
+def test_korean_overseas_etf_cgt_triggers_on_strong_fx_depreciation():
+    """22% KR CGT above 2.5M KRW reduces SGOV USD terminal wealth when USD/KRW rises sharply."""
+    fx_path = np.linspace(1000.0, 1500.0, 48)
+    df = _make_synthetic_df(n_months=48, usdkrw=fx_path, i_kr=0.02, i_us=0.04)
+
+    bt_exempt = run_rolling_backtest(df, tax_rate=0.154, usd_capital_gains_tax_rate=0.0)
+    bt_sgov = run_rolling_backtest(df, tax_rate=0.154, etf_expense_ratio=0.0009, usd_capital_gains_tax_rate=0.22)
+
+    assert (bt_exempt["usd_dca_cgt_krw"] == 0.0).all()
+    assert (bt_sgov["usd_dca_cgt_krw"] > 0.0).all()
+    assert (bt_sgov["usd_dca_usd"] < bt_exempt["usd_dca_usd"]).all()
+
+
+def test_lagged_dynamic_signal_eliminates_same_month_lookahead():
+    """lag_dynamic_signal=True uses prior-month rate_diff rather than contemporaneous rate_diff."""
+    n = 40
+    i_kr = np.where(np.arange(n) < 20, 0.04, 0.02)
+    i_us = np.where(np.arange(n) < 20, 0.02, 0.04)
+    fx = np.linspace(1100.0, 1300.0, n)
+    df = _make_synthetic_df(n_months=n, usdkrw=fx, i_kr=i_kr, i_us=i_us)
+
+    bt_same = run_rolling_backtest(df, horizon_months=36, lag_dynamic_signal=False)
+    bt_lag = run_rolling_backtest(df, horizon_months=36, lag_dynamic_signal=True)
+
+    assert not np.allclose(bt_same["dynamic_dca_usd"], bt_lag["dynamic_dca_usd"])
+
+
+def test_overlap_inference_and_vehicle_comparison_schemas():
+    """Overlap inference returns valid CI ordering and vehicle comparison returns 3 scenarios."""
+    from src.backtest import run_overlap_inference, run_vehicle_tax_comparison
+
+    rng = np.random.default_rng(11)
+    fx_path = 1200.0 * np.exp(np.cumsum(rng.normal(0.002, 0.025, size=84)))
+    df = _make_synthetic_df(n_months=84, usdkrw=fx_path, i_kr=0.03, i_us=0.025)
+
+    bt = run_rolling_backtest(df, horizon_months=36, fx_spread=0.001)
+    inf = run_overlap_inference(bt, maxlags=12, n_boot=300, block_size=6, seed=0)
+    assert inf["boot_ci_low_pct"] < inf["boot_ci_high_pct"]
+    assert 0.0 <= inf["hac_p_value"] <= 1.0
+
+    veh = run_vehicle_tax_comparison(df, horizon_months=36, fx_spread=0.001)
+    assert len(veh) == 3
+    assert veh.loc[1, "mean_usd_dca_usd"] >= veh.loc[2, "mean_usd_dca_usd"]
