@@ -17,6 +17,18 @@ def main() -> None:
     parser.add_argument("--start", default="2009-01-01", help="Start date (YYYY-MM-DD)")
     parser.add_argument("--end", default="2026-10-31", help="End date (YYYY-MM-DD)")
     parser.add_argument(
+        "--fx-mode",
+        choices=("monthly_avg", "month_end"),
+        default="monthly_avg",
+        help="Use EXKOUS monthly average or DEXKOUS month-end closing FX",
+    )
+    parser.add_argument(
+        "--ffill-limit",
+        type=int,
+        default=None,
+        help="Optional max forward-fill months (default: None, strictly observed months only)",
+    )
+    parser.add_argument(
         "--out",
         type=Path,
         default=DEFAULT_SNAPSHOT_PATH,
@@ -29,6 +41,8 @@ def main() -> None:
         end=args.end,
         snapshot_path=args.out,
         force_refresh=True,
+        fx_mode=args.fx_mode,
+        ffill_limit=args.ffill_limit,
     )
     sha256 = hashlib.sha256(args.out.read_bytes()).hexdigest()[:12]
     print(f"Saved snapshot: {args.out}")
