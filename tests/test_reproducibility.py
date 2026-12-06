@@ -103,3 +103,37 @@ def test_pinned_snapshot_reproduces_robustness_extensions():
     static = fr[fr["usd_weight_pct"].notna()]
     assert static["mean_usd"].is_monotonic_increasing
     assert static["std_usd"].is_monotonic_decreasing
+
+
+def test_retail_haircut_zero_bps_matches_sgov_vehicle_cgt_consistently():
+    """0 bps haircut row must match SGOV vehicle row identically (both include 22% KR CGT > 2.5M)."""
+    df = load_uip_dataset(start="2009-01-01", end="2026-10-31", force_refresh=False)
+    hc = run_retail_haircut_sensitivity(df, haircuts=(0.0, 0.005, 0.01), horizon_months=36, fx_spread=0.001)
+    veh = run_vehicle_tax_comparison(df, horizon_months=36, fx_spread=0.001)
+
+    sgov_row = veh.iloc[2]
+    hc_zero = hc.loc[hc["kr_haircut_bps"] == 0].iloc[0]
+
+    assert hc_zero["mean_outperf_pct"] == pytest.approx(sgov_row["mean_outperf_pct"], abs=1e-6)
+    assert hc_zero["usd_dca_win_rate_pct"] == pytest.approx(sgov_row["usd_dca_win_rate_pct"], abs=1e-6)
+    assert hc_zero["cgt_triggered_windows_pct"] == pytest.approx(sgov_row["cgt_triggered_windows_pct"], abs=1e-6)
+
+
+def test_one_click_run_report_pipeline_generates_all_charts(tmp_path):
+    """scripts/run_report.py must run offline end-to-end and emit all three publication PNG charts."""
+    import subprocess
+    import sys
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[1]
+    res = subprocess.run(
+        [sys.executable, str(root / "scripts" / "run_report.py"), "--out-dir", str(tmp_path)],
+        cwd=root,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert res.returncode == 0, f"run_report.py failed: {res.stderr}"
+    for fname in ("uip_test_result.png", "dollar_backtest_summary.png", "robustness_extensions.png"):
+        out_file = tmp_path / fname
+        assert out_file.exists() and out_file.stat().st_size > 10_000

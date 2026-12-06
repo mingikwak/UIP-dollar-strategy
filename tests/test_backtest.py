@@ -229,3 +229,27 @@ def test_overlap_inference_and_vehicle_comparison_schemas():
     veh = run_vehicle_tax_comparison(df, horizon_months=36, fx_spread=0.001)
     assert len(veh) == 3
     assert veh.loc[1, "mean_usd_dca_usd"] >= veh.loc[2, "mean_usd_dca_usd"]
+
+
+def test_allocation_frontier_supports_cgt_effective_compounding_and_lag_signal():
+    """Allocation frontier must match run_rolling_backtest endpoints under CGT, effective compounding, and lagged signals."""
+    fx_path = np.linspace(1050.0, 1480.0, 60)
+    i_kr = np.where(np.arange(60) < 30, 0.04, 0.02)
+    i_us = np.where(np.arange(60) < 30, 0.02, 0.05)
+    df = _make_synthetic_df(n_months=60, usdkrw=fx_path, i_kr=i_kr, i_us=i_us)
+
+    kwargs = dict(
+        horizon_months=36,
+        fx_spread=0.001,
+        tax_rate=0.154,
+        etf_expense_ratio=0.0009,
+        usd_capital_gains_tax_rate=0.22,
+        lag_dynamic_signal=True,
+        compounding="effective",
+    )
+    bt = run_rolling_backtest(df, **kwargs)
+    fr = run_allocation_frontier(df, usd_weights=(0.0, 0.5, 1.0), **kwargs)
+
+    assert fr.loc[0, "mean_usd"] == pytest.approx(bt["krw_lumpsum_usd"].mean())
+    assert fr.loc[2, "mean_usd"] == pytest.approx(bt["usd_dca_usd"].mean())
+    assert fr.loc[3, "mean_usd"] == pytest.approx(bt["dynamic_dca_usd"].mean())
