@@ -157,13 +157,13 @@ $$s_{t+12} - s_t = \alpha + \beta \left(i_{\text{KR}, t} - i_{\text{US}, t}\righ
 | **48개월 (4년)** | 167 | 55.69% | +1.93% | -13.34% | **-63.2%** |
 | **60개월 (5년)** | 155 | **60.00%** | **+2.97%** | -15.52% | **-75.3%** |
 
-### E. 리테일 원화 금리 차감(Haircut) 민감도 (36개월, 스프레드 10 bps, 세율 15.4%, 보수 0.09%)
+### E. 리테일 원화 금리 차감(Haircut) 민감도 (36개월, 스프레드 10 bps, SGOV 배당세 15.4%·보수 0.09%·양도세 22%)
 
-| 원화 금리 차감 (Haircut) | USD DCA 승률 | 평균 초과성과 | 만기 변동성 감소율 |
-| :---: | :---: | :---: | :---: |
-| `0 bps` (은행 간 금리 그대로) | 53.63% | +1.33% | -46.0% |
-| `-50 bps` (CMA·정기예금 수준) | **58.10%** | **+2.00%** | **-45.7%** |
-| `-100 bps` (보수적 리테일 수신) | **60.34%** | **+2.63%** | **-45.3%** |
+| 원화 금리 차감 (Haircut) | USD DCA 승률 | 평균 초과성과 | 비조건부 변동성 감소 | 조건부 변동성 감소 |
+| :---: | :---: | :---: | :---: | :---: |
+| `0 bps` (은행 간 금리 그대로) | 53.63% | +1.22% | -45.4% | -39.7% |
+| `-50 bps` (CMA·정기예금 수준) | **58.10%** | **+1.89%** | **-45.0%** | **-39.3%** |
+| `-100 bps` (보수적 리테일 수신) | **60.34%** | **+2.52%** | **-44.7%** | **-38.8%** |
 
 ### F. 정적 달러 비중(0%~100%) 효율적 경계 vs. 금리차 동적 적립식 (36개월, 스프레드 10 bps)
 
@@ -210,7 +210,8 @@ UIP-dollar-strategy/
 │   ├── 02_dollar_backtest.ipynb    # 36개월 백테스트, 민감도, 세후·국면별 분석 노트북
 │   └── 03_robustness_extensions.ipynb # 3M 만기 일치 UIP, 조건부 CVaR, 한국 세제 수단 및 효율적 경계 노트북
 ├── scripts/
-│   └── fetch_snapshot.py           # FRED 스냅샷 갱신 CLI 스크립트 (--fx-mode 지원)
+│   ├── fetch_snapshot.py           # FRED 스냅샷 갱신 CLI 스크립트 (--fx-mode 지원)
+│   └── run_report.py               # 전체 표·PNG 차트 3종 원클릭 오프라인 재생성 스크립트
 ├── src/
 │   ├── __init__.py
 │   ├── data_loader.py              # FRED 직접 CSV 수집(pandas_datareader 제거), 캐싱 및 기간 슬라이싱
@@ -228,6 +229,7 @@ UIP-dollar-strategy/
 ├── LICENSE
 ├── README.md
 ├── README_ko.md
+├── pyproject.toml                  # PEP 621 패키지 메타데이터 및 pytest 설정
 └── requirements.txt
 ```
 
@@ -241,14 +243,18 @@ cd UIP-dollar-strategy
 python -m venv .venv
 source .venv/bin/activate  # Windows: .venv\Scripts\activate
 pip install -r requirements.txt pytest
+pip install --no-deps -e .
 
-# 1. 전체 단위·재현성 테스트 실행 (25개 테스트, 완전 오프라인 실행)
+# 1. 전체 단위·재현성 테스트 실행 (28개 테스트, 완전 오프라인 실행)
 pytest -v
 
-# 2. (선택) FRED 공개 CSV에서 최신 스냅샷 갱신 (--fx-mode month_end 선택 가능)
+# 2. 전체 표 및 PNG 차트 3종 원클릭 오프라인 재생성
+python scripts/run_report.py
+
+# 3. (선택) FRED 공개 CSV에서 최신 스냅샷 갱신 (--fx-mode month_end 선택 가능)
 python scripts/fetch_snapshot.py --start 2009-01-01 --end 2026-10-31
 
-# 3. 분석 노트북 실행 (고정된 CSV 스냅샷으로 오프라인 완전 재현)
+# 4. 분석 노트북 실행 (고정된 CSV 스냅샷으로 오프라인 완전 재현)
 jupyter notebook notebooks/
 ```
 

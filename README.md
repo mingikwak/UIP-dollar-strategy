@@ -157,13 +157,13 @@ Under Korean tax law, selling an overseas-listed short-Treasury ETF (such as SGO
 | **48 Months (4 Yrs)** | 167 | 55.69% | +1.93% | -13.34% | **-63.2%** |
 | **60 Months (5 Yrs)** | 155 | **60.00%** | **+2.97%** | -15.52% | **-75.3%** |
 
-### E. Retail KRW Deposit Rate Haircut Sensitivity (36M, 10 bps FX, 15.4% Tax, 0.09% SGOV)
+### E. Retail KRW Deposit Rate Haircut Sensitivity (36M, 10 bps FX, SGOV w/ 15.4% Div Tax, 0.09% ER & 22% KR CGT > 2.5M)
 
-| KRW Rate Haircut | USD DCA Win Rate | Mean Outperformance | Volatility Reduction |
-| :---: | :---: | :---: | :---: |
-| `0 bps` (Interbank Proxy) | 53.63% | +1.33% | -46.0% |
-| `-50 bps` (Retail Deposit / CMA) | **58.10%** | **+2.00%** | **-45.7%** |
-| `-100 bps` (Conservative Retail) | **60.34%** | **+2.63%** | **-45.3%** |
+| KRW Rate Haircut | USD DCA Win Rate | Mean Outperformance | Uncond. Vol Reduction | Cond. Vol Reduction |
+| :---: | :---: | :---: | :---: | :---: |
+| `0 bps` (Interbank Proxy) | 53.63% | +1.22% | -45.4% | -39.7% |
+| `-50 bps` (Retail Deposit / CMA) | **58.10%** | **+1.89%** | **-45.0%** | **-39.3%** |
+| `-100 bps` (Conservative Retail) | **60.34%** | **+2.52%** | **-44.7%** | **-38.8%** |
 
 ### F. Static USD Allocation Frontier vs. Rate-Spread Dynamic DCA (36M, 10 bps FX)
 
@@ -210,7 +210,8 @@ UIP-dollar-strategy/
 │   ├── 02_dollar_backtest.ipynb    # Rolling 36M backtest, sensitivity, after-tax & regimes
 │   └── 03_robustness_extensions.ipynb # 3M maturity-matched UIP, conditional CVaR, KR tax vehicles & frontier
 ├── scripts/
-│   └── fetch_snapshot.py           # CLI script to refresh pinned FRED snapshot (supports --fx-mode)
+│   ├── fetch_snapshot.py           # CLI script to refresh pinned FRED snapshot (supports --fx-mode)
+│   └── run_report.py               # One-click offline pipeline to reproduce all tables & PNG charts
 ├── src/
 │   ├── __init__.py
 │   ├── data_loader.py              # Direct FRED CSV ingestion (no pandas_datareader), caching & date slicing
@@ -228,6 +229,7 @@ UIP-dollar-strategy/
 ├── LICENSE
 ├── README.md
 ├── README_ko.md
+├── pyproject.toml                  # PEP 621 package metadata & pytest configuration
 └── requirements.txt
 ```
 
@@ -241,14 +243,18 @@ cd UIP-dollar-strategy
 python -m venv .venv
 source .venv/bin/activate  # Windows: .venv\Scripts\activate
 pip install -r requirements.txt pytest
+pip install --no-deps -e .
 
-# 1. Run full automated unit & reproducibility test suite (25 tests, fully offline)
+# 1. Run full automated unit & reproducibility test suite (28 tests, fully offline)
 pytest -v
 
-# 2. (Optional) Refresh pinned FRED CSV snapshot directly from FRED (or use --fx-mode month_end)
+# 2. One-click reproduce all tables & publication PNG charts offline
+python scripts/run_report.py
+
+# 3. (Optional) Refresh pinned FRED CSV snapshot directly from FRED (or use --fx-mode month_end)
 python scripts/fetch_snapshot.py --start 2009-01-01 --end 2026-10-31
 
-# 3. Launch analysis notebooks (reproduces all tables & charts offline from pinned CSV)
+# 4. Launch analysis notebooks (reproduces all tables & charts offline from pinned CSV)
 jupyter notebook notebooks/
 ```
 
