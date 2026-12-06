@@ -12,6 +12,12 @@ def plot_uip_regression(df: pd.DataFrame, result: FamaResult, out_path: str | Pa
     sns.set_theme(style="whitegrid")
     clean = df[["rate_diff", "fx_change_12m"]].dropna()
 
+    p_uip_str = "<0.001" if result.p_beta_uip < 0.001 else f"{result.p_beta_uip:.3f}"
+    fit_label = (
+        f"OLS Fit (beta={result.beta:.4f}, "
+        f"p[beta=1]={p_uip_str}, p[beta=0]={result.p_beta:.3f})"
+    )
+
     fig, ax = plt.subplots(figsize=(9, 6), dpi=150)
     sns.regplot(
         data=clean,
@@ -19,7 +25,7 @@ def plot_uip_regression(df: pd.DataFrame, result: FamaResult, out_path: str | Pa
         y="fx_change_12m",
         ax=ax,
         scatter_kws={"alpha": 0.65, "color": "#1f77b4"},
-        line_kws={"color": "#d62728", "label": f"OLS Fit (beta={result.beta:.4f}, p={result.p_beta:.3f})"},
+        line_kws={"color": "#d62728", "label": fit_label},
     )
     x_vals = clean["rate_diff"]
     ax.plot(x_vals, x_vals, linestyle="--", color="#2ca02c", label="UIP Theory (beta = 1.0)")
@@ -48,8 +54,20 @@ def plot_backtest_summary(bt: pd.DataFrame, out_path: str | Path) -> None:
     # Panel 2: Terminal Wealth Distribution
     std_lump = bt["krw_lumpsum_usd"].std()
     std_dca = bt["usd_dca_usd"].std()
-    sns.kdeplot(bt["krw_lumpsum_usd"], ax=axes[1], fill=True, color="#ff7f0e", label=f"KRW Lump-Sum (Std: ${std_lump:,.0f})")
-    sns.kdeplot(bt["usd_dca_usd"], ax=axes[1], fill=True, color="#1f77b4", label=f"USD T-Bill DCA (Std: ${std_dca:,.0f})")
+    sns.kdeplot(
+        bt["krw_lumpsum_usd"],
+        ax=axes[1],
+        fill=True,
+        color="#ff7f0e",
+        label=f"KRW Lump-Sum (Std: ${std_lump:,.0f})",
+    )
+    sns.kdeplot(
+        bt["usd_dca_usd"],
+        ax=axes[1],
+        fill=True,
+        color="#1f77b4",
+        label=f"USD T-Bill DCA (Std: ${std_dca:,.0f})",
+    )
     axes[1].set_title("Distribution of Final 3-Year Dollar Wealth Across All Rolling Windows")
     axes[1].set_xlabel("Final Dollar Asset Value ($)")
     axes[1].legend()
@@ -72,7 +90,14 @@ def plot_robustness_extensions(
     # Panel 1: Multi-Horizon Volatility Reduction & Win Rate
     ax1 = axes[0]
     x = horizon_df["horizon_months"]
-    bars = ax1.bar(x, horizon_df["volatility_reduction_pct"], width=7.2, color="#1f77b4", alpha=0.82, label="Volatility Reduction (%)")
+    bars = ax1.bar(
+        x,
+        horizon_df["volatility_reduction_pct"],
+        width=7.2,
+        color="#1f77b4",
+        alpha=0.82,
+        label="Volatility Reduction (%)",
+    )
     ax1.set_title("Horizon Scaling: Hedge Efficiency & Win Rate (12M–60M)")
     ax1.set_xlabel("Accumulation Horizon (Months)")
     ax1.set_ylabel("Terminal USD Volatility Reduction (%)", color="#1f77b4")
@@ -81,12 +106,37 @@ def plot_robustness_extensions(
     for bar, val in zip(bars, horizon_df["volatility_reduction_pct"]):
         y_pos = val * 0.45 if val >= 12 else val + 2.0
         txt_color = "white" if val >= 12 else "#1f77b4"
-        ax1.text(bar.get_x() + bar.get_width() / 2.0, y_pos, f"-{val:.1f}%", ha="center", va="center", fontsize=9, fontweight="bold", color=txt_color)
+        ax1.text(
+            bar.get_x() + bar.get_width() / 2.0,
+            y_pos,
+            f"-{val:.1f}%",
+            ha="center",
+            va="center",
+            fontsize=9,
+            fontweight="bold",
+            color=txt_color,
+        )
 
     ax1_twin = ax1.twinx()
-    ax1_twin.plot(x, horizon_df["usd_dca_win_rate_pct"], color="#d62728", marker="o", linewidth=2.2, label="USD DCA Win Rate (%)")
+    ax1_twin.plot(
+        x,
+        horizon_df["usd_dca_win_rate_pct"],
+        color="#d62728",
+        marker="o",
+        linewidth=2.2,
+        label="USD DCA Win Rate (%)",
+    )
     for xi, yi in zip(x, horizon_df["usd_dca_win_rate_pct"]):
-        ax1_twin.annotate(f"{yi:.1f}%", (xi, yi), textcoords="offset points", xytext=(0, 8), ha="center", fontsize=8.3, fontweight="bold", color="#d62728")
+        ax1_twin.annotate(
+            f"{yi:.1f}%",
+            (xi, yi),
+            textcoords="offset points",
+            xytext=(0, 8),
+            ha="center",
+            fontsize=8.3,
+            fontweight="bold",
+            color="#d62728",
+        )
     ax1_twin.set_ylabel("USD DCA Win Rate (%)", color="#d62728")
     ax1_twin.set_ylim(30, 75)
     ax1_twin.grid(False)
@@ -100,11 +150,26 @@ def plot_robustness_extensions(
     static = frontier_df[frontier_df["usd_weight_pct"].notna()].sort_values("usd_weight_pct")
     dynamic = frontier_df[frontier_df["usd_weight_pct"].isna()]
 
-    ax2.plot(static["std_usd"], static["mean_usd"], color="#1f77b4", marker="o", linewidth=2.2, markersize=7, label="Static Monthly USD Weight")
+    ax2.plot(
+        static["std_usd"],
+        static["mean_usd"],
+        color="#1f77b4",
+        marker="o",
+        linewidth=2.2,
+        markersize=7,
+        label="Static Monthly USD Weight",
+    )
     for _, row in static.iterrows():
         lbl = f"{int(row['usd_weight_pct'])}% USD"
         offset_y = 12 if row["usd_weight_pct"] in (0, 100) else -20
-        ax2.annotate(lbl, (row["std_usd"], row["mean_usd"]), textcoords="offset points", xytext=(0, offset_y), ha="center", fontsize=8.5)
+        ax2.annotate(
+            lbl,
+            (row["std_usd"], row["mean_usd"]),
+            textcoords="offset points",
+            xytext=(0, offset_y),
+            ha="center",
+            fontsize=8.5,
+        )
 
     if not dynamic.empty:
         drow = dynamic.iloc[0]
@@ -113,9 +178,18 @@ def plot_robustness_extensions(
         d_std = drow["std_usd"] - full_usd["std_usd"]
         mean_sign = "+" if d_mean >= 0 else "-"
         std_sign = "+" if d_std >= 0 else "-"
-        ax2.scatter([drow["std_usd"]], [drow["mean_usd"]], color="#d62728", marker="*", s=180, zorder=5, label="Rate-Spread Dynamic DCA")
+        ax2.scatter(
+            [drow["std_usd"]],
+            [drow["mean_usd"]],
+            color="#d62728",
+            marker="*",
+            s=180,
+            zorder=5,
+            label="Rate-Spread Dynamic DCA",
+        )
+        # Escape $ for matplotlib mathtext while avoiding invalid Python escape sequence
         ax2.annotate(
-            f"Dynamic DCA\n({mean_sign}\${abs(d_mean):.0f} mean, {std_sign}\${abs(d_std):.0f} std)",
+            f"Dynamic DCA\n({mean_sign}\\${abs(d_mean):.0f} mean, {std_sign}\\${abs(d_std):.0f} std)",
             (drow["std_usd"], drow["mean_usd"]),
             textcoords="offset points",
             xytext=(10, -14),

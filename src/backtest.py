@@ -392,9 +392,11 @@ def run_retail_haircut_sensitivity(
     haircuts: tuple[float, ...] = (0.0, 0.005, 0.01),
     tax_rate: float = 0.154,
     etf_expense_ratio: float = 0.0009,
+    usd_capital_gains_tax_rate: float = 0.22,
+    capital_gains_deduction_krw: float = 2_500_000.0,
     **kwargs,
 ) -> pd.DataFrame:
-    """Stress-test KRW interbank proxy bias by applying retail deposit haircuts (0 to -100 bps)."""
+    """Stress-test KRW interbank proxy bias under consistent SGOV tax rules (incl. 22% KR CGT > 2.5M)."""
     rows = []
     for hc in haircuts:
         df_adj = df.copy()
@@ -404,19 +406,28 @@ def run_retail_haircut_sensitivity(
             df_adj,
             tax_rate=tax_rate,
             etf_expense_ratio=etf_expense_ratio,
+            usd_capital_gains_tax_rate=usd_capital_gains_tax_rate,
+            capital_gains_deduction_krw=capital_gains_deduction_krw,
             **kwargs,
         )
         std_lump = res["krw_lumpsum_usd"].std()
         std_dca = res["usd_dca_usd"].std()
+        cond_lump = res["krw_lumpsum_achv_pct"].std()
+        cond_dca = res["usd_dca_achv_pct"].std()
         vol_reduction = (1.0 - (std_dca / std_lump)) * 100.0 if pd.notna(std_lump) and std_lump > 0 else float("nan")
+        cond_vol_reduction = (
+            (1.0 - (cond_dca / cond_lump)) * 100.0 if pd.notna(cond_lump) and cond_lump > 0 else float("nan")
+        )
         rows.append(
             {
                 "kr_haircut_bps": int(round(hc * 10_000)),
                 "mean_krw_lumpsum_usd": float(res["krw_lumpsum_usd"].mean()),
                 "mean_usd_dca_usd": float(res["usd_dca_usd"].mean()),
                 "volatility_reduction_pct": float(vol_reduction),
+                "cond_vol_reduction_pct": float(cond_vol_reduction),
                 "mean_outperf_pct": float(res["dca_vs_lumpsum_pct"].mean()),
                 "usd_dca_win_rate_pct": float(res["usd_dca_win"].mean() * 100.0),
+                "cgt_triggered_windows_pct": float((res["usd_dca_cgt_krw"] > 0).mean() * 100.0),
             }
         )
     return pd.DataFrame(rows)
@@ -430,6 +441,10 @@ def run_allocation_frontier(
     fx_spread: float = 0.001,
     tax_rate: float = 0.0,
     etf_expense_ratio: float = 0.0,
+    usd_capital_gains_tax_rate: float = 0.0,
+    capital_gains_deduction_krw: float = 2_500_000.0,
+    lag_dynamic_signal: bool = False,
+    compounding: str = "simple",
     include_dynamic: bool = True,
 ) -> pd.DataFrame:
     """Compute terminal USD mean-variance frontier across static monthly USD allocation weights."""
@@ -444,14 +459,30 @@ def run_allocation_frontier(
             window = clean.iloc[start_idx : start_idx + horizon_months]
             krw_bal = 0.0
             usd_bal = 0.0
+            usd_cost_krw = 0.0
             for _, row in window.iterrows():
-                r_kr_m = (row["i_kr"] * (1.0 - tax_rate)) / 12.0
-                r_us_m = max((row["i_us"] - etf_expense_ratio) * (1.0 - tax_rate), 0.0) / 12.0
-                spot = row["usdkrw"]
+                r_kr_m = _monthly_rate(row["i_kr"] * (1.0 - tax_rate), compounding)
+                r_us_m = _monthly_rate(
+                    max((row["i_us"] - etf_expense_ratio) * (1.0 - tax_rate), 0.0),
+                    compounding,
+                )
+                spot = float(row["usdkrw"])
                 krw_bal = (krw_bal + monthly_krw * (1.0 - w)) * (1.0 + r_kr_m)
-                usd_bal = (usd_bal + (monthly_krw * w) / (spot * (1.0 + fx_spread))) * (1.0 + r_us_m)
-            final_spot = window["usdkrw"].iloc[-1]
-            totals.append(usd_bal + krw_bal / (final_spot * (1.0 + fx_spread)))
+                usd_bought = (monthly_krw * w) / (spot * (1.0 + fx_spread))
+                usd_pre_int = usd_bal + usd_bought
+                usd_interest = usd_pre_int * r_us_m
+                usd_bal = usd_pre_int + usd_interest
+                usd_cost_krw += (usd_bought + usd_interest) * spot
+
+            final_spot = float(window["usdkrw"].iloc[-1])
+            usd_net, _ = _apply_kr_foreign_cgt(
+                usd_bal,
+                usd_cost_krw,
+                final_spot,
+                usd_capital_gains_tax_rate,
+                capital_gains_deduction_krw,
+            )
+            totals.append(usd_net + krw_bal / (final_spot * (1.0 + fx_spread)))
 
         arr = np.asarray(totals, dtype=float)
         mean_val = float(arr.mean())
@@ -475,6 +506,10 @@ def run_allocation_frontier(
             fx_spread=fx_spread,
             tax_rate=tax_rate,
             etf_expense_ratio=etf_expense_ratio,
+            usd_capital_gains_tax_rate=usd_capital_gains_tax_rate,
+            capital_gains_deduction_krw=capital_gains_deduction_krw,
+            lag_dynamic_signal=lag_dynamic_signal,
+            compounding=compounding,
         )
         dyn = bt["dynamic_dca_usd"]
         mean_val = float(dyn.mean())
